@@ -141,6 +141,10 @@ def panel(images,overview,t,points,env,labels,strategy_ids,telemetry):
         if overlay.get("pile_orbit"):
             cv2.rectangle(canvas,(x-4,62),(x+145,82),(22,26,31),-1)
             cv2.putText(canvas,"PILE -> ORBIT",(x,77),0,.46,(245,184,66),1,cv2.LINE_AA)
+        if overlay.get("return_pickup"):
+            cv2.rectangle(canvas,(x-4,62),(x+154,82),(22,26,31),-1)
+            cv2.putText(canvas,f"JOIN CAND. {overlay['return_pickup']}",(x,77),0,.46,
+                        (80,235,140),1,cv2.LINE_AA)
         cv2.rectangle(canvas,(x-4,7),(x+439,56),(22,26,31),-1)
         cv2.putText(canvas,f"STRATEGY {strategy_id} | {field_color} | {labels[slot]}",
                     (x,27),0,.55,color,1,cv2.LINE_AA)

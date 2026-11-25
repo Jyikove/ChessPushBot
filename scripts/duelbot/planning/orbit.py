@@ -14,16 +14,20 @@ def orbit_command(disk, yaw, heading, pile_radius=None):
     error = wrap(yaw + bearing - heading)
     reference = RADIUS_M if pile_radius is None else pile_radius
     radial_tolerance = .038 if pile_radius is None else .05
-    aimed = abs(error) < .09 and abs(bearing) < .085 and abs(radius - reference) < radial_tolerance
+    angular_tolerance = .09 if heading == math.pi / 2 else .115
+    aimed = (abs(error) < angular_tolerance and abs(bearing) < .10
+             and abs(radius - reference) < radial_tolerance)
     if aimed:
         return (0., 0., 0.), True
 
     radial = float(np.clip(1.6 * (radius - reference), -.09, .12 if pile_radius is None else 0.))
     # Come into range before starting the lateral arc.
-    tangent = float(np.clip(.26 * error, -.115, .115)) if radius <= .45 or pile_radius is not None else 0.
+    tangent = 0.
+    if (radius <= .45 or pile_radius is not None) and abs(error) >= angular_tolerance:
+        tangent = math.copysign(float(np.clip(.42 * abs(error), .065, .175)), error)
     c, s = math.cos(bearing), math.sin(bearing)
     forward, lateral = radial * c - tangent * s, radial * s + tangent * c
-    turn = float(np.clip(2.8 * bearing - tangent / max(radius, .16), -.90, .90))
+    turn = float(np.clip(3.6 * bearing - tangent / max(radius, .16), -1.15, 1.15))
     if abs(bearing) > .34:
         forward = lateral = 0.
     return (forward, lateral, turn), False

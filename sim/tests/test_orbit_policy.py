@@ -10,7 +10,7 @@ import numpy as np
 SIM = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(SIM / "runtime"), str(SIM.parent / "scripts")]
 
-from duelbot.decision.routes import opening_target
+from duelbot.decision.routes import opening_target, return_pickup
 from duelbot.modeling.observations import Disk, Goal
 from duelbot.planning.orbit import orbit_command
 from duelbot.planning import orbit_policy
@@ -33,6 +33,21 @@ class OrbitPolicyTest(unittest.TestCase):
         target = disk(10, .31)
         self.assertEqual(orbit_command(target, math.pi / 2, math.pi / 2), ((0., 0., 0.), True))
         self.assertFalse(orbit_command(target, math.pi / 2, math.pi)[1])
+
+    def test_return_lane_can_join_more_than_four_chessmen(self):
+        load = Disk(.23, -.11, (300., 350.), "A", 1)
+        group = [Disk(.31 + i * .04, .07, (340., 295.), "A", 1) for i in range(6)]
+        lane, count = return_pickup([load, *group], "A")
+        self.assertEqual(count, 6)
+        self.assertLessEqual(lane - load.lateral, .12800001)
+
+    def test_timed_out_orbit_scans_without_restarting_opening(self):
+        with patch.object(orbit_policy, "OrbitVision"):
+            instance = orbit_policy.Policy({"side": "A", "camera": {}})
+            instance._lock(disk(10, .4), 0.)
+            action = instance._orbit(18., 0., 0., False)
+            self.assertEqual(instance.phase, "scan")
+            self.assertEqual(action, {"motor_pwm": [0, 0, 0, 0]})
 
     def test_two_second_opening_and_side_only_target(self):
         target = disk(10, .35)
