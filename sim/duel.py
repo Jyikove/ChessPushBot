@@ -150,6 +150,9 @@ def panel(images,overview,t,points,env,labels,strategy_ids,telemetry):
             label={1:"ARC CCW",-1:"ARC CW","upper":"SIDE +90","lower":"SIDE -90"}[direction]
             cv2.rectangle(canvas,(x+160,62),(x+270,82),(22,26,31),-1)
             cv2.putText(canvas,label,(x+164,77),0,.46,(80,235,140),1,cv2.LINE_AA)
+        if overlay.get("raid"):
+            cv2.rectangle(canvas,(x+279,62),(x+338,82),(22,26,31),-1)
+            cv2.putText(canvas,"RAID",(x+284,77),0,.46,(245,184,66),1,cv2.LINE_AA)
         push=overlay.get("push_result")
         if push is not None:
             label=(f"IMU IMPACT {push['accel_x_m_s2']:+.2f} m/s2"

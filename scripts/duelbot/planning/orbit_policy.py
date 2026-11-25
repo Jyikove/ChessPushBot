@@ -20,6 +20,9 @@ from .policy import Policy as HeadingPolicy
 OPENING_HEADING = math.pi / 4
 SIDE = math.pi / 2
 SCAN_TURN_RAD_S = 2.35
+RAID_START_S = 60.
+RAID_APPROACH_S = 14.
+RAID_RETRY_S = 3.
 STOP = {"motor_pwm": [0, 0, 0, 0]}
 
 
@@ -34,6 +37,8 @@ class Policy(HeadingPolicy):
         self.phase = "opening"
         self.push_result = None
         self.scan_lock = False
+        self.raiding = False
+        self.raid_retry_at = 0.
 
     def video_overlay(self):
         overlay = dict(getattr(self.vision, "paint_lines", {}))
@@ -54,6 +59,8 @@ class Policy(HeadingPolicy):
             overlay["return_pickup"] = self.pickup_visible
         if self.phase == "retreat" and self.push_result is not None:
             overlay["push_result"] = self.push_result
+        if self.raiding or self.phase == "raid_seek":
+            overlay["raid"] = True
         return overlay
 
     def _enter(self, phase, now):
@@ -65,14 +72,18 @@ class Policy(HeadingPolicy):
             return super()._drive(forward, lateral, heading, yaw, rate, turn_gain=4.1, turn_limit=2.35)
         return super()._drive(forward, lateral, heading, yaw, rate)
 
-    def _lock(self, disk, now, *, side_only=False, scan_target=False, yaw=None):
+    def _lock(self, disk, now, *, side_only=False, scan_target=False, yaw=None, raid=False):
         self.lock = disk
+        self.raiding = raid
         self.scan_lock = scan_target
         self.lock_yaw = yaw
         self.target_team = disk.team
         self.last_seen = now
         self.target_points = disk.points
         chosen = self.rng.choice((-1, 1))
+        if raid:
+            bearing = yaw + math.atan2(disk.lateral, disk.forward)
+            chosen = min((-1, 1), key=lambda side: abs(wrap(bearing - side * SIDE)))
         self.push_yaw = chosen * SIDE if side_only else HOME
         self.orbit_direction = None if side_only else chosen
         self.pile_radius = None
@@ -83,7 +94,30 @@ class Policy(HeadingPolicy):
 
     def _begin_scan(self, now):
         self.lock = None
+        if self.raiding or self.phase == "raid_seek":
+            self.raid_retry_at = now + RAID_RETRY_S
+        self.raiding = False
         self._enter("scan", now)
+
+    def _raid_approach(self, now, yaw, rate, fresh):
+        targets = self.in_goals.get(self.opponent, ())
+        target = max((d for d in targets if d.team == self.opponent), default=None,
+                     key=lambda d: (d.points or 1, -math.hypot(d.forward, d.lateral)))
+        if target is not None and fresh:
+            self._lock(target, now, side_only=True, scan_target=True, yaw=yaw, raid=True)
+            return self._orbit(now, yaw, rate, fresh)
+        if self.phase != "raid_seek":
+            self.lock = None
+            self._enter("raid_seek", now)
+        goal = self.goals.get(self.opponent)
+        if (now - self.since >= RAID_APPROACH_S or
+                (self.wall is not None and self.wall <= .31) or
+                (goal is not None and goal.far is not None and goal.far < .32 and not targets)):
+            self._begin_scan(now)
+            return self._seek_target(now, yaw, rate, fresh=False)
+        heading = wrap(yaw + math.atan2(goal.lateral, goal.forward)) if goal else 0.
+        aligned = abs(wrap(heading - yaw)) <= .28
+        return self._drive(.24 if aligned else 0., 0., heading, yaw, rate)
 
     def _seek_target(self, now, yaw, rate, fresh):
         scanning = self.phase == "scan"
@@ -227,11 +261,18 @@ class Policy(HeadingPolicy):
                 lateral = pickup_lane
         return self._drive(.16 if self.near_back_edge else .28, lateral, HOME, yaw, rate)
 
-    def _side_push(self, now, yaw, rate):
+    def _side_push(self, now, yaw, rate, fresh):
         goal = self.goals.get(self.opponent)
         tracked = self.lock is not None and now - self.last_seen <= .25
         if tracked:
             self.side_near |= self.lock.forward <= .29 and abs(self.lock.lateral) <= .13
+        if self.raiding and fresh:
+            outside = (self.side_near and tracked and self.last_seen == now and goal is not None
+                       and self.lock not in self.in_goals.get(self.opponent, ()))
+            self.aligned_frames = self.aligned_frames + 1 if outside else 0
+            if self.aligned_frames >= 2:
+                self._begin_scan(now)
+                return self._seek_target(now, yaw, rate, fresh=False)
         room = goal is not None and goal.far is not None and goal.far > .29
         if tracked or room or not self.side_near:
             self.side_exit_after = None
@@ -253,6 +294,8 @@ class Policy(HeadingPolicy):
                 return STOP
             self.lock, self.last_seen = candidate, self.stamp
             self.scan_lock = False
+            self.raiding = False
+            self.raid_retry_at = 0.
             self.lock_yaw, self.target_team = yaw, candidate.team
             self.target_points = candidate.points
             self.repair_near = False
@@ -301,7 +344,8 @@ class Policy(HeadingPolicy):
                 "side_push", "side_reacquire", "recover", "deep_push")
             self.disks, self.goals, self.in_goals, self.outside, self.wall = (
                 self.vision.inspect(obs["rgb"], self.team, debug=self.video_debug,
-                                    wide_detection=self.phase == "scan" or (following_lock and self.scan_lock)))
+                                    wide_detection=self.phase in ("scan", "raid_seek")
+                                    or (following_lock and self.scan_lock)))
             if following_lock:
                 self._reassociate(now, yaw)
                 if (self.phase == "orbit_home" and self.last_seen == now
@@ -328,6 +372,12 @@ class Policy(HeadingPolicy):
         if push_action is not None:
             return push_action
 
+        if self.phase in ("opening", "opening_turn", "seek", "scan", "orbit_home",
+                          "inspect_start", "turn_zero", "raid_seek") and now >= RAID_START_S:
+            visible_raid = fresh and any(d.team == self.opponent for d in self.in_goals.get(self.opponent, ()))
+            if visible_raid or now >= self.raid_retry_at:
+                return self._raid_approach(now, yaw, rate, fresh)
+
         if self.phase == "opening":
             if now - self.since < 2. and (self.wall is None or self.wall > .31):
                 return self._drive(.22, 0., 0., yaw, rate)
@@ -342,7 +392,7 @@ class Policy(HeadingPolicy):
         if self.phase.startswith("orbit"):
             return self._orbit(now, yaw, rate, fresh)
         if self.phase == "side_push":
-            return self._side_push(now, yaw, rate)
+            return self._side_push(now, yaw, rate, fresh)
         if self.phase == "side_reacquire":
             if now - self.since < .7:
                 return self._drive(-.13, 0., self.push_yaw, yaw, rate)
@@ -351,6 +401,9 @@ class Policy(HeadingPolicy):
                            and self.lock not in self.in_goals.get(self.opponent, ()))
                 self.aligned_frames = self.aligned_frames + 1 if outside else 0
             if self.aligned_frames >= 2:
+                if self.raiding:
+                    self._begin_scan(now)
+                    return self._seek_target(now, yaw, rate, fresh=False)
                 self._lock(self.lock, now, scan_target=self.scan_lock, yaw=yaw)
                 return self._orbit(now, yaw, rate, fresh)
             if now - self.since >= 1.3:

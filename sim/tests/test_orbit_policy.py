@@ -78,6 +78,35 @@ class OrbitPolicyTest(unittest.TestCase):
             self.assertEqual(instance.push_result["accel_x_m_s2"], -2.5)
             self.assertTrue(all(pwm < 0 for pwm in action["motor_pwm"]))
 
+    def test_raid_waits_for_home_push_and_retreat_then_prioritizes_enemy_score(self):
+        with patch.object(orbit_policy, "OrbitVision") as vision:
+            low, high = disk(1, .35, "B"), disk(10, .65, "B")
+            own = disk(10, .38)
+            scene = vision.return_value
+            scene.inspect.return_value = ((own, low, high), {"B": Goal("B", .29, 0., .65)},
+                                          {"B": (low, high)}, (), None)
+            scene.motion_image.return_value = np.zeros((39, 112), np.uint8)
+            instance = orbit_policy.Policy({"side": "A", "camera": {}, "random_seed": 230})
+
+            def tick(t):
+                return instance.act(dict(time_s=t, yaw_from_start_rad=0., gyro_z_rad_s=0.,
+                                         image_time_s=t, reset_id=0, rgb=np.zeros((480, 640, 3))))
+
+            tick(0.)
+            instance._lock(own, 59.)
+            instance._start_home_push(59.)
+            instance.home_near = True
+            tick(60.)
+            self.assertEqual(instance.phase, "deep_push")
+            instance._enter("retreat", 60.1)
+            tick(60.2)
+            self.assertEqual(instance.phase, "retreat")
+            tick(62.)
+            tick(62.2)
+            self.assertEqual(instance.phase, "orbit_side")
+            self.assertTrue(instance.raiding)
+            self.assertIs(instance.lock, high)
+
     def test_return_lane_can_join_more_than_four_chessmen(self):
         load = Disk(.23, -.11, (300., 350.), "A", 1)
         group = [Disk(.31 + i * .04, .07, (340., 295.), "A", 1) for i in range(6)]
