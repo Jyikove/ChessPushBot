@@ -92,21 +92,29 @@ class OrbitPolicyTest(unittest.TestCase):
             instance.wall = None
             action = instance._orbit(18., 0., 0., False)
             self.assertEqual(instance.phase, "scan")
-            self.assertTrue(all(pwm > 0 for pwm in action["motor_pwm"]))
+            self.assertGreater(sum(action["motor_pwm"]), 0)
+            self.assertLess(action["motor_pwm"][0], action["motor_pwm"][1])
 
-    def test_scan_combines_translation_and_turn_unless_wall_is_close(self):
+    def test_scan_turns_one_way_with_or_without_translation(self):
         with patch.object(orbit_policy, "OrbitVision"):
             instance = orbit_policy.Policy({"side": "A", "camera": {}})
-            instance._begin_scan(0., 0.)
+            instance._begin_scan(0.)
             instance.wall = None
             moving = instance._seek_target(.8, 0., 0., fresh=False)["motor_pwm"]
-            self.assertEqual(instance.scan_index, 1)
             self.assertGreater(sum(moving), 0)
-            self.assertNotEqual(moving[0], moving[1])
+            self.assertLess(moving[0], moving[1])
             instance.wall = .28
-            turning = instance._seek_target(.9, 0., 0., fresh=False)["motor_pwm"]
+            turning = instance._seek_target(.9, -3.1, 0., fresh=False)["motor_pwm"]
             self.assertEqual(sum(turning), 0)
-            self.assertNotEqual(turning[0], turning[1])
+            self.assertLess(turning[0], turning[1])
+
+    def test_scan_acquires_a_target_without_waiting_for_a_heading(self):
+        with patch.object(orbit_policy, "OrbitVision"):
+            instance = orbit_policy.Policy({"side": "A", "camera": {}})
+            instance._begin_scan(0.)
+            instance.disks, instance.in_goals = (disk(10, .4),), {}
+            instance._seek_target(.4, -1., .9, fresh=True)
+            self.assertEqual(instance.phase, "orbit_home")
 
     def test_wall_turns_opening_and_only_stall_starts_escape(self):
         with patch.object(orbit_policy, "OrbitVision") as vision:
@@ -118,7 +126,7 @@ class OrbitPolicyTest(unittest.TestCase):
             opening = instance.act(dict(observation, time_s=0., image_time_s=0.))
             self.assertEqual(instance.phase, "opening_turn")
             self.assertEqual(sum(opening["motor_pwm"]), 0)
-            instance._begin_scan(.2, 0.)
+            instance._begin_scan(.2)
             with patch.object(instance, "_stalled", side_effect=(False, True)):
                 instance.act(dict(observation, time_s=.2, image_time_s=.2))
                 self.assertEqual(instance.phase, "scan")

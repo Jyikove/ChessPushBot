@@ -18,7 +18,7 @@ from .policy import Policy as HeadingPolicy
 
 OPENING_HEADING = math.pi / 4
 SIDE = math.pi / 2
-SCAN_OFFSETS = (0., .50, -.50, 1.05, -1.05, 1.62, -1.62, math.pi)
+SCAN_TURN_RAD_S = .90
 STOP = {"motor_pwm": [0, 0, 0, 0]}
 
 
@@ -71,33 +71,26 @@ class Policy(HeadingPolicy):
         self.advancing_to_lock = False
         self._enter("orbit_side" if side_only else "orbit_home", now)
 
-    def _begin_scan(self, now, heading):
+    def _begin_scan(self, now):
         self.lock = None
-        self.scan_anchor = heading
-        self.scan_index = 0
         self._enter("scan", now)
 
     def _seek_target(self, now, yaw, rate, fresh):
         scanning = self.phase == "scan"
-        heading = wrap(self.scan_anchor + SCAN_OFFSETS[self.scan_index]) if scanning else OPENING_HEADING
-        aligned = abs(wrap(heading - yaw)) < .18
-        if now - self.since >= .4 and fresh and aligned:
+        aligned = abs(wrap(OPENING_HEADING - yaw)) < .18
+        if now - self.since >= .4 and fresh and (scanning or aligned):
             candidate = opening_target(self.disks, self.team, self.in_goals.get(self.team, ()))
             if candidate is not None:
                 self._lock(candidate, now, side_only=candidate in self.in_goals.get(self.opponent, ()))
                 return self._orbit(now, yaw, rate, fresh)
         if not scanning and (now - self.since >= 2.4 or (self.wall is not None and self.wall < .33)):
-            self._begin_scan(now, yaw)
-            scanning, heading, aligned = True, yaw, True
-        if scanning:
-            if (aligned and now - self.since >= .72) or now - self.since >= 3.:
-                self.scan_index = (self.scan_index + 1) % len(SCAN_OFFSETS)
-                self.since = now
-                heading = wrap(self.scan_anchor + SCAN_OFFSETS[self.scan_index])
+            self._begin_scan(now)
+        if self.phase == "scan":
             forward = .10 if self.wall is None or self.wall > .33 else 0.
-        else:
-            forward = .10 if aligned and now - self.since >= .4 else 0.
-        return self._drive(forward, 0., heading, yaw, rate)
+            self.last_motion = True
+            return motor_action((forward, 0.), SCAN_TURN_RAD_S)
+        forward = .10 if aligned and now - self.since >= .4 else 0.
+        return self._drive(forward, 0., OPENING_HEADING, yaw, rate)
 
     def _reassociate(self, now):
         if self.lock is None:
@@ -139,9 +132,7 @@ class Policy(HeadingPolicy):
 
     def _orbit(self, now, yaw, rate, fresh):
         if now - self.last_seen > .65 or now - self.since >= 17.:
-            bearing = math.atan2(self.lock.lateral, self.lock.forward)
-            heading = wrap(yaw + bearing)
-            self._begin_scan(now, heading)
+            self._begin_scan(now)
             return self._seek_target(now, yaw, rate, fresh=False)
         if now - self.last_seen > .26:
             self.advancing_to_lock = False
@@ -177,7 +168,7 @@ class Policy(HeadingPolicy):
         if self.lock and now - self.last_seen < .26:
             self.home_near |= self.lock.forward <= .275 and abs(self.lock.lateral) <= .12
         if not self.home_near and now - self.last_seen >= .95:
-            self._begin_scan(now, yaw)
+            self._begin_scan(now)
             return self._seek_target(now, yaw, rate, fresh=False)
         if goal is not None:
             self.goal_seen_at = now
@@ -296,7 +287,7 @@ class Policy(HeadingPolicy):
         if self.phase == "escape_stall":
             if now - self.since < .65:
                 return self._drive(-.16, 0., self.escape_yaw, yaw, rate)
-            self._begin_scan(now, self.escape_yaw)
+            self._begin_scan(now)
         push_action = None
         if self.phase == "deep_push":
             push_action = self._push_home(now, yaw, rate, obs.get("accel_x_m_s2", ()))
@@ -337,7 +328,7 @@ class Policy(HeadingPolicy):
                 self._lock(self.lock, now)
                 return self._orbit(now, yaw, rate, fresh)
             if now - self.since >= 1.3:
-                self._begin_scan(now, yaw)
+                self._begin_scan(now)
                 return self._seek_target(now, yaw, rate, fresh=False)
             return self._drive(0., 0., self.push_yaw, yaw, rate)
         if self.phase == "retreat":
