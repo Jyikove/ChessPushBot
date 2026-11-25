@@ -33,6 +33,7 @@ class Policy(HeadingPolicy):
         self.reset_id = None
         self.phase = "opening"
         self.push_result = None
+        self.scan_lock = False
 
     def video_overlay(self):
         overlay = dict(getattr(self.vision, "paint_lines", {}))
@@ -64,8 +65,11 @@ class Policy(HeadingPolicy):
             return super()._drive(forward, lateral, heading, yaw, rate, turn_gain=4.1, turn_limit=2.35)
         return super()._drive(forward, lateral, heading, yaw, rate)
 
-    def _lock(self, disk, now, *, side_only=False):
+    def _lock(self, disk, now, *, side_only=False, scan_target=False, yaw=None):
         self.lock = disk
+        self.scan_lock = scan_target
+        self.lock_yaw = yaw
+        self.target_team = disk.team
         self.last_seen = now
         self.target_points = disk.points
         chosen = self.rng.choice((-1, 1))
@@ -86,8 +90,11 @@ class Policy(HeadingPolicy):
         aligned = abs(wrap(OPENING_HEADING - yaw)) < .18
         if fresh and (scanning or (aligned and now - self.since >= .4)):
             candidate = opening_target(self.disks, self.team, self.in_goals.get(self.team, ()))
+            if scanning and candidate is None:
+                candidate = min(self.disks, default=None, key=lambda d: math.hypot(d.forward, d.lateral))
             if candidate is not None:
-                self._lock(candidate, now, side_only=candidate in self.in_goals.get(self.opponent, ()))
+                self._lock(candidate, now, side_only=candidate in self.in_goals.get(self.opponent, ()),
+                           scan_target=scanning, yaw=yaw)
                 return self._orbit(now, yaw, rate, fresh)
         if not scanning and (now - self.since >= 2.4 or (self.wall is not None and self.wall < .33)):
             self._begin_scan(now)
@@ -97,16 +104,24 @@ class Policy(HeadingPolicy):
         forward = .10 if aligned and now - self.since >= .4 else 0.
         return self._drive(forward, 0., OPENING_HEADING, yaw, rate)
 
-    def _reassociate(self, now):
+    def _reassociate(self, now, yaw):
         if self.lock is None:
             return
-        same = [(math.hypot(d.forward - self.lock.forward, d.lateral - self.lock.lateral), d)
-                for d in self.disks if d.team in (self.team, None)]
+        x, y = self.lock.forward, self.lock.lateral
+        if self.lock_yaw is not None:
+            angle = self.lock_yaw - yaw
+            c, s = math.cos(angle), math.sin(angle)
+            x, y = c*x - s*y, s*x + c*y
+        same = [(math.hypot(d.forward - x, d.lateral - y), d) for d in self.disks
+                if self.target_team is None or d.team in (self.target_team, None)]
         same.sort(key=lambda pair: pair[0])
         if (same and same[0][0] < .115 and
                 (len(same) == 1 or same[1][0] - same[0][0] > .018) and
                 (self.target_points is None or same[0][1].points in (None, self.target_points))):
             self.lock = same[0][1]
+            self.lock_yaw = yaw
+            if self.target_team is None:
+                self.target_team = self.lock.team
             self.last_seen = now
 
     def _check_pile(self, now, yaw, image):
@@ -237,6 +252,8 @@ class Policy(HeadingPolicy):
                     return self._drive(0., 0., 0., yaw, rate)
                 return STOP
             self.lock, self.last_seen = candidate, self.stamp
+            self.scan_lock = False
+            self.lock_yaw, self.target_team = yaw, candidate.team
             self.target_points = candidate.points
             self.repair_near = False
             self.repair_heading = HOME
@@ -269,6 +286,7 @@ class Policy(HeadingPolicy):
             self.vision.reset()
             self.stamp = None
             self.lock = None
+            self.scan_lock = False
             self.push_result = None
             self.still_reference, self.last_motion = None, False
             self._enter("opening", now)
@@ -279,13 +297,16 @@ class Policy(HeadingPolicy):
         fresh = stamp != self.stamp
         if fresh:
             self.stamp = stamp
+            following_lock = self.phase.startswith("orbit") or self.phase in (
+                "side_push", "side_reacquire", "recover", "deep_push")
             self.disks, self.goals, self.in_goals, self.outside, self.wall = (
-                self.vision.inspect(obs["rgb"], self.team, debug=self.video_debug))
-            if self.phase.startswith("orbit") or self.phase in ("side_push", "side_reacquire", "recover", "deep_push"):
-                self._reassociate(now)
+                self.vision.inspect(obs["rgb"], self.team, debug=self.video_debug,
+                                    wide_detection=self.phase == "scan" or (following_lock and self.scan_lock)))
+            if following_lock:
+                self._reassociate(now, yaw)
                 if (self.phase == "orbit_home" and self.last_seen == now
                         and self.lock in self.in_goals.get(self.opponent, ())):
-                    self._lock(self.lock, now, side_only=True)
+                    self._lock(self.lock, now, side_only=True, scan_target=self.scan_lock, yaw=yaw)
                 if self.phase.startswith("orbit"):
                     self._check_pile(now, yaw, obs["rgb"])
 
@@ -330,7 +351,7 @@ class Policy(HeadingPolicy):
                            and self.lock not in self.in_goals.get(self.opponent, ()))
                 self.aligned_frames = self.aligned_frames + 1 if outside else 0
             if self.aligned_frames >= 2:
-                self._lock(self.lock, now)
+                self._lock(self.lock, now, scan_target=self.scan_lock, yaw=yaw)
                 return self._orbit(now, yaw, rate, fresh)
             if now - self.since >= 1.3:
                 self._begin_scan(now)
@@ -347,6 +368,7 @@ class Policy(HeadingPolicy):
         if self.phase == "turn_zero":
             if abs(wrap(yaw)) < .075:
                 self.lock = None
+                self.scan_lock = False
                 self._enter("opening", now)
                 return self._drive(.22, 0., 0., yaw, rate)
             return self._drive(0., 0., 0., yaw, rate)

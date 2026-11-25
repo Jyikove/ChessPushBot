@@ -42,17 +42,19 @@ class Vision:
         if ray[2] < -.055:
             return self.camera_origin + (height - self.camera_origin[2]) / ray[2] * ray
 
-    def _disks(self, image, *, debug=False):
+    def _disks(self, image, *, debug=False, wide_detection=False):
         if self.model is None:
             self.model = PieceValues()
         disks, ranks = [], []
         if debug:
             self.projection_rejects = 0
-        for box, team, value in self.model.observe(image, keep_unclassified=True):
+        for box, team, value in self.model.observe(
+                image, keep_unclassified=True, wide_detection=wide_detection):
             x0, _, x1, y1 = box
             pixel = ((x0 + x1) / 2, min(y1 - 1, image.shape[0]-1))
             relative = self._floor_point(*pixel)
-            if relative is None or not .16 <= relative[0] <= 1.55:
+            if relative is None or relative[0] <= 0. or (
+                    not wide_detection and not .16 <= relative[0] <= 1.55):
                 if debug:
                     self.projection_rejects += 1
                 continue

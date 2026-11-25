@@ -114,6 +114,23 @@ class OrbitPolicyTest(unittest.TestCase):
             instance._seek_target(.2, -1., 2.35, fresh=True)
             self.assertEqual(instance.phase, "orbit_home")
 
+    def test_scan_approaches_any_projected_box_and_retracks_after_rotating(self):
+        with patch.object(orbit_policy, "OrbitVision"):
+            for team in (None, "B"):
+                target = disk(None, .55, team)
+                instance = orbit_policy.Policy({"side": "A", "camera": {}})
+                instance._begin_scan(0.)
+                instance.disks, instance.in_goals = (target,), {}
+                instance._seek_target(.2, 0., 2.35, fresh=True)
+                self.assertIs(instance.lock, target)
+
+                angle = .4
+                observed = Disk(.55 * math.cos(angle), -.55 * math.sin(angle), (250., 290.), "B", None)
+                instance.disks = (observed,)
+                instance._reassociate(.4, angle)
+                self.assertIs(instance.lock, observed)
+                self.assertEqual(instance.target_team, "B")
+
     def test_wall_turns_opening_and_only_stall_starts_escape(self):
         with patch.object(orbit_policy, "OrbitVision") as vision:
             vision.return_value.inspect.return_value = ((), {}, {}, (), .25)

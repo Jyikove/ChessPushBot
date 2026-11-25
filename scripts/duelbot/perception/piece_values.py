@@ -22,10 +22,12 @@ class PieceValues:
         self.threshold = meta["min_score_confidence"]
         self.top = meta["view_top_fractions"][0]
 
-    def observe(self, rgb, *, keep_unclassified=False):
+    def observe(self, rgb, *, keep_unclassified=False, wide_detection=False):
         rows, cols = rgb.shape[:2]
         raw, transform = prepare(rgb[:, :, ::-1].copy(), self.detector.wh)
-        detections = postprocess(self.detector.forward(raw)[0], transform, conf=.30, iou=.55)
+        boxes_raw = self.detector.forward(raw)[0]
+        detections = (postprocess(boxes_raw, transform) if wide_detection
+                      else postprocess(boxes_raw, transform, conf=.30, iou=.55))
         # Train and infer on the same top section of the 416-pixel-wide view.
         view = cv2.resize(rgb, (416, 312), interpolation=cv2.INTER_LINEAR)
         crops, boxes, result = [], [], []
