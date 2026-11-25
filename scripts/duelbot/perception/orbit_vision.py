@@ -74,7 +74,7 @@ class OrbitVision(Vision):
         return None
 
     def inspect(self, image, team, *, debug=False):
-        disks = self._disks(image)
+        disks = self._disks(image, debug=debug)
         goals, masks = self._goals(image)
         floor = cv2.remap(image, self.floor_uv, None, cv2.INTER_LINEAR).astype(np.float32)
         red, green, blue = np.moveaxis(floor, -1, 0)

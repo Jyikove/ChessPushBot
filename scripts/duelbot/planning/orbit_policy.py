@@ -1,4 +1,5 @@
 """Opening, locked orbit, deep delivery and start-strip recovery."""
+from collections import Counter
 import math
 import random
 
@@ -6,7 +7,7 @@ import numpy as np
 
 from core import wrap
 
-from ..decision.routes import opening_target, return_pickup
+from ..decision.routes import opening_rejection, opening_target, return_pickup
 from ..execution.drive import motor_action
 from ..perception.orbit_vision import OrbitVision
 from ..settings import (
@@ -18,7 +19,7 @@ from .policy import Policy as HeadingPolicy
 
 OPENING_HEADING = math.pi / 4
 SIDE = math.pi / 2
-SCAN_TURN_RAD_S = .90
+SCAN_TURN_RAD_S = 2.35
 STOP = {"motor_pwm": [0, 0, 0, 0]}
 
 
@@ -43,6 +44,11 @@ class Policy(HeadingPolicy):
         if self.phase.startswith("orbit"):
             overlay["orbit_direction"] = self.orbit_direction if self.orbit_direction is not None else (
                 "upper" if self.push_yaw > 0 else "lower")
+        if self.phase == "scan":
+            own_goal = self.in_goals.get(self.team, ())
+            counts = Counter(opening_rejection(disk, self.team, own_goal) or "eligible" for disk in self.disks)
+            counts["projection"] = self.vision.projection_rejects
+            overlay["scan_candidates"] = dict(counts)
         if self.phase == "deep_push" and self.pickup_visible:
             overlay["return_pickup"] = self.pickup_visible
         if self.phase == "retreat" and self.push_result is not None:
@@ -78,7 +84,7 @@ class Policy(HeadingPolicy):
     def _seek_target(self, now, yaw, rate, fresh):
         scanning = self.phase == "scan"
         aligned = abs(wrap(OPENING_HEADING - yaw)) < .18
-        if now - self.since >= .4 and fresh and (scanning or aligned):
+        if fresh and (scanning or (aligned and now - self.since >= .4)):
             candidate = opening_target(self.disks, self.team, self.in_goals.get(self.team, ()))
             if candidate is not None:
                 self._lock(candidate, now, side_only=candidate in self.in_goals.get(self.opponent, ()))
@@ -86,9 +92,8 @@ class Policy(HeadingPolicy):
         if not scanning and (now - self.since >= 2.4 or (self.wall is not None and self.wall < .33)):
             self._begin_scan(now)
         if self.phase == "scan":
-            forward = .10 if self.wall is None or self.wall > .33 else 0.
             self.last_motion = True
-            return motor_action((forward, 0.), SCAN_TURN_RAD_S)
+            return motor_action((0., 0.), SCAN_TURN_RAD_S)
         forward = .10 if aligned and now - self.since >= .4 else 0.
         return self._drive(forward, 0., OPENING_HEADING, yaw, rate)
 

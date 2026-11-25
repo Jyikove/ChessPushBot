@@ -22,10 +22,21 @@ def sweep_target(disks):
     return median(disk.lateral for disk in covered(center))
 
 
+def opening_rejection(disk, team, own_goal):
+    if disk.team is None:
+        return "unknown_team"
+    if disk.team != team:
+        return "opponent"
+    if disk in own_goal:
+        return "own_goal"
+    if disk.forward < .22:
+        return "too_close"
+    return None
+
+
 def opening_target(disks, team, own_goal=()):
     """Ten then five points. Otherwise select the furthest visible own disk."""
-    eligible = [disk for disk in disks if disk.team == team and disk not in own_goal
-                and disk.forward >= .22]
+    eligible = [disk for disk in disks if opening_rejection(disk, team, own_goal) is None]
     return max(eligible, default=None, key=lambda disk: (
         {10: 2, 5: 1}.get(disk.points, 0), disk.forward, -abs(disk.lateral)))
 

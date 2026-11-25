@@ -92,28 +92,26 @@ class OrbitPolicyTest(unittest.TestCase):
             instance.wall = None
             action = instance._orbit(18., 0., 0., False)
             self.assertEqual(instance.phase, "scan")
-            self.assertGreater(sum(action["motor_pwm"]), 0)
+            self.assertEqual(sum(action["motor_pwm"]), 0)
             self.assertLess(action["motor_pwm"][0], action["motor_pwm"][1])
 
-    def test_scan_turns_one_way_with_or_without_translation(self):
+    def test_scan_turns_one_way_in_place(self):
         with patch.object(orbit_policy, "OrbitVision"):
             instance = orbit_policy.Policy({"side": "A", "camera": {}})
             instance._begin_scan(0.)
             instance.wall = None
-            moving = instance._seek_target(.8, 0., 0., fresh=False)["motor_pwm"]
-            self.assertGreater(sum(moving), 0)
-            self.assertLess(moving[0], moving[1])
-            instance.wall = .28
-            turning = instance._seek_target(.9, -3.1, 0., fresh=False)["motor_pwm"]
+            turning = instance._seek_target(.8, 0., 0., fresh=False)["motor_pwm"]
             self.assertEqual(sum(turning), 0)
             self.assertLess(turning[0], turning[1])
+            instance.wall = .28
+            self.assertEqual(instance._seek_target(.9, -3.1, 0., fresh=False)["motor_pwm"], turning)
 
     def test_scan_acquires_a_target_without_waiting_for_a_heading(self):
         with patch.object(orbit_policy, "OrbitVision"):
             instance = orbit_policy.Policy({"side": "A", "camera": {}})
             instance._begin_scan(0.)
             instance.disks, instance.in_goals = (disk(10, .4),), {}
-            instance._seek_target(.4, -1., .9, fresh=True)
+            instance._seek_target(.2, -1., 2.35, fresh=True)
             self.assertEqual(instance.phase, "orbit_home")
 
     def test_wall_turns_opening_and_only_stall_starts_escape(self):
