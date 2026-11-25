@@ -89,9 +89,24 @@ class OrbitPolicyTest(unittest.TestCase):
         with patch.object(orbit_policy, "OrbitVision"):
             instance = orbit_policy.Policy({"side": "A", "camera": {}})
             instance._lock(disk(10, .4), 0.)
+            instance.wall = None
             action = instance._orbit(18., 0., 0., False)
             self.assertEqual(instance.phase, "scan")
-            self.assertEqual(action, {"motor_pwm": [0, 0, 0, 0]})
+            self.assertTrue(all(pwm > 0 for pwm in action["motor_pwm"]))
+
+    def test_scan_combines_translation_and_turn_unless_wall_is_close(self):
+        with patch.object(orbit_policy, "OrbitVision"):
+            instance = orbit_policy.Policy({"side": "A", "camera": {}})
+            instance._begin_scan(0., 0.)
+            instance.wall = None
+            moving = instance._seek_target(.8, 0., 0., fresh=False)["motor_pwm"]
+            self.assertEqual(instance.scan_index, 1)
+            self.assertGreater(sum(moving), 0)
+            self.assertNotEqual(moving[0], moving[1])
+            instance.wall = .28
+            turning = instance._seek_target(.9, 0., 0., fresh=False)["motor_pwm"]
+            self.assertEqual(sum(turning), 0)
+            self.assertNotEqual(turning[0], turning[1])
 
     def test_wall_turns_opening_and_only_stall_starts_escape(self):
         with patch.object(orbit_policy, "OrbitVision") as vision:

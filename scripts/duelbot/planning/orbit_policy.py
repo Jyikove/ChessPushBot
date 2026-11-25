@@ -86,15 +86,17 @@ class Policy(HeadingPolicy):
             if candidate is not None:
                 self._lock(candidate, now, side_only=candidate in self.in_goals.get(self.opponent, ()))
                 return self._orbit(now, yaw, rate, fresh)
+        if not scanning and (now - self.since >= 2.4 or (self.wall is not None and self.wall < .33)):
+            self._begin_scan(now, yaw)
+            scanning, heading, aligned = True, yaw, True
         if scanning:
             if (aligned and now - self.since >= .72) or now - self.since >= 3.:
                 self.scan_index = (self.scan_index + 1) % len(SCAN_OFFSETS)
                 self.since = now
                 heading = wrap(self.scan_anchor + SCAN_OFFSETS[self.scan_index])
-        elif now - self.since >= 2.4 or (self.wall is not None and self.wall < .33):
-            self._begin_scan(now, yaw)
-            return self._drive(0., 0., yaw, yaw, rate)
-        forward = .10 if not scanning and aligned and now - self.since >= .4 else 0.
+            forward = .10 if self.wall is None or self.wall > .33 else 0.
+        else:
+            forward = .10 if aligned and now - self.since >= .4 else 0.
         return self._drive(forward, 0., heading, yaw, rate)
 
     def _reassociate(self, now):
@@ -140,7 +142,7 @@ class Policy(HeadingPolicy):
             bearing = math.atan2(self.lock.lateral, self.lock.forward)
             heading = wrap(yaw + bearing)
             self._begin_scan(now, heading)
-            return self._drive(0., 0., heading, yaw, rate)
+            return self._seek_target(now, yaw, rate, fresh=False)
         if now - self.last_seen > .26:
             self.advancing_to_lock = False
             return STOP
@@ -176,7 +178,7 @@ class Policy(HeadingPolicy):
             self.home_near |= self.lock.forward <= .275 and abs(self.lock.lateral) <= .12
         if not self.home_near and now - self.last_seen >= .95:
             self._begin_scan(now, yaw)
-            return self._drive(0., 0., yaw, yaw, rate)
+            return self._seek_target(now, yaw, rate, fresh=False)
         if goal is not None:
             self.goal_seen_at = now
             if goal.forward <= .30 and abs(goal.lateral) < .20:
@@ -336,6 +338,7 @@ class Policy(HeadingPolicy):
                 return self._orbit(now, yaw, rate, fresh)
             if now - self.since >= 1.3:
                 self._begin_scan(now, yaw)
+                return self._seek_target(now, yaw, rate, fresh=False)
             return self._drive(0., 0., self.push_yaw, yaw, rate)
         if self.phase == "retreat":
             if (now - self.since >= 1.0 and self.wall is not None and self.wall >= .48
