@@ -9,7 +9,7 @@ from ..decision.routes import opening_target
 from ..execution.drive import motor_action
 from ..perception.orbit_vision import OrbitVision
 from ..settings import HOME_HEADING as HOME, MATCH_SECONDS
-from .orbit import orbit_command
+from .orbit import RADIUS_M, orbit_command
 from .policy import Policy as HeadingPolicy
 
 OPENING_HEADING = math.pi / 4
@@ -31,6 +31,8 @@ class Policy(HeadingPolicy):
         if self.lock is not None and self.phase in ("orbit_home", "orbit_side", "side_push", "deep_push", "recover"):
             if self.stamp is not None and self.stamp - self.last_seen <= .26:
                 overlay["target"] = dict(pixel=self.lock.pixel, points=self.target_points)
+        if self.phase.startswith("orbit") and self.pile_radius is not None:
+            overlay["pile_orbit"] = True
         return overlay
 
     def _enter(self, phase, now):
@@ -42,6 +44,10 @@ class Policy(HeadingPolicy):
         self.last_seen = now
         self.target_points = disk.points
         self.push_yaw = SIDE if side_only else HOME
+        self.pile_radius = None
+        self.approach_sample = None
+        self.pile_samples = 0
+        self.advancing_to_lock = False
         self._enter("orbit_side" if side_only else "orbit_home", now)
 
     def _reassociate(self, now):
@@ -56,14 +62,41 @@ class Policy(HeadingPolicy):
             self.lock = same[0][1]
             self.last_seen = now
 
+    def _check_pile(self, now, yaw, image):
+        if self.pile_radius is not None:
+            return
+        if not self.advancing_to_lock or self.last_seen != now:
+            self.approach_sample = None
+            self.pile_samples = 0
+            return
+        radius = math.hypot(self.lock.forward, self.lock.lateral)
+        frame = self.vision.approach_frame(image, self.disks)
+        previous = self.approach_sample
+        self.approach_sample = now, yaw, radius, frame
+        if previous is None:
+            return
+        time, old_yaw, old_radius, old_frame = previous
+        advance = None
+        if now - time <= .3 and abs(wrap(yaw - old_yaw)) < .045:
+            advance = self.vision.floor_advance(old_frame, frame)
+        # A stationary disk should get closer by the floor advance. A disk
+        # carried by the pile stays almost the same distance from the camera.
+        following = (advance is not None and .010 <= advance <= .075
+                     and abs(old_radius - radius) <= min(.010, .55 * advance))
+        self.pile_samples = self.pile_samples + 1 if following else 0
+        if self.pile_samples >= 3:
+            self.pile_radius = max(RADIUS_M, radius + .035)
+            self.aligned_frames = 0
+
     def _orbit(self, now, yaw, rate, fresh):
         if now - self.last_seen > .65 or now - self.since >= 17.:
             self.lock = None
             self._enter("seek", now)
             return self._drive(0., 0., OPENING_HEADING, yaw, rate)
         if now - self.last_seen > .26:
+            self.advancing_to_lock = False
             return STOP
-        command, aligned = orbit_command(self.lock, yaw, self.push_yaw)
+        command, aligned = orbit_command(self.lock, yaw, self.push_yaw, self.pile_radius)
         if fresh:
             self.aligned_frames = self.aligned_frames + 1 if aligned else 0
         if self.aligned_frames >= 2:
@@ -75,6 +108,7 @@ class Policy(HeadingPolicy):
                 self._start_home_push(now)
             return STOP
         vx, vy, turn = command
+        self.advancing_to_lock = vx >= .07 and abs(vy) <= .055
         self.last_motion = math.hypot(vx, vy) > .035 or abs(turn) > .25
         return motor_action((vx, vy), turn)
 
@@ -184,6 +218,8 @@ class Policy(HeadingPolicy):
                 if (self.phase == "orbit_home" and self.last_seen == now
                         and self.lock in self.in_goals.get(self.opponent, ())):
                     self._lock(self.lock, now, side_only=True)
+                if self.phase.startswith("orbit"):
+                    self._check_pile(now, yaw, obs["rgb"])
 
         if self.phase == "give_way":
             if now - self.since < .65:

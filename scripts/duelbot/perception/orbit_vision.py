@@ -23,6 +23,56 @@ class OrbitVision(Vision):
                 lines.append(points)
         return lines
 
+    def approach_frame(self, image, disks):
+        gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+        gray = cv2.resize(gray, (320, 240), interpolation=cv2.INTER_AREA)
+        mask = np.zeros_like(gray)
+        mask[101:213, 12:308] = 255
+        # Moving disks and the pusher cannot serve as stationary floor cues.
+        mask[109:, 117:203] = 0
+        for disk in disks:
+            x, y = (round(v / 2) for v in disk.pixel)
+            radius = int(np.clip(23. / max(disk.forward, .2), 18, 70))
+            cv2.circle(mask, (x, y - radius // 2), radius, 0, -1)
+        return gray, mask
+
+    def floor_advance(self, previous, current):
+        """Return a short visual forward-motion cue, in metres per frame."""
+        gray, mask = previous
+        new_gray, new_mask = current
+        corners = cv2.goodFeaturesToTrack(gray, 55, .006, 5, mask=mask)
+        if corners is None or len(corners) < 6:
+            return None
+        tracked, status, _ = cv2.calcOpticalFlowPyrLK(gray, new_gray, corners, None)
+        if tracked is None or status is None:
+            return None
+        returned, back_status, _ = cv2.calcOpticalFlowPyrLK(new_gray, gray, tracked, None)
+        if returned is None or back_status is None:
+            return None
+        start, end = corners.reshape(-1, 2), tracked.reshape(-1, 2)
+        good = (status.ravel() == 1) & (back_status.ravel() == 1)
+        good &= np.linalg.norm(returned.reshape(-1, 2) - start, axis=1) < .8
+        pixels = np.rint(end).astype(int)
+        good &= (pixels[:, 0] >= 0) & (pixels[:, 0] < gray.shape[1])
+        good &= (pixels[:, 1] >= 0) & (pixels[:, 1] < gray.shape[0])
+        ids = np.flatnonzero(good)
+        ids = ids[new_mask[pixels[ids, 1], pixels[ids, 0]] != 0]
+        if len(ids) < 6 or np.ptp(start[ids, 0]) < 30:
+            return None
+        deltas = []
+        for before, after in zip(start[ids], end[ids]):
+            a, b = self._floor_point(*(2 * before)), self._floor_point(*(2 * after))
+            if a is not None and b is not None and .27 < a[0] < 1.38:
+                deltas.append(a[:2] - b[:2])
+        if len(deltas) < 6:
+            return None
+        steps = np.asarray(deltas)
+        forward, lateral = np.median(steps, axis=0)
+        agrees = (abs(steps[:, 0] - forward) < .012) & (abs(steps[:, 1] - lateral) < .015)
+        if np.count_nonzero(agrees) >= max(5, .60 * len(steps)) and abs(lateral) < .025:
+            return float(forward)
+        return None
+
     def inspect(self, image, team, *, debug=False):
         disks = self._disks(image)
         goals, masks = self._goals(image)

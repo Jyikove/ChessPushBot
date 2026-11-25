@@ -55,3 +55,42 @@ class OrbitPolicyTest(unittest.TestCase):
             tick(3.5, math.pi / 4)
             self.assertEqual(instance.phase, "orbit_side")
             self.assertAlmostEqual(instance.push_yaw, math.pi / 2)
+
+
+    def test_pile_switch_releases_forward_pressure_at_long_range(self):
+        locked = disk(10, .56)
+        with patch.object(orbit_policy, "OrbitVision") as vision:
+            scene = vision.return_value
+            scene.inspect.return_value = ((locked,), {}, {}, (), False, None)
+            scene.motion_image.return_value = np.zeros((39, 112), dtype=np.uint8)
+            scene.floor_advance.return_value = .022
+            instance = orbit_policy.Policy({"side": "A", "camera": {}})
+            rgb = np.zeros((480, 640, 3))
+            def tick(t):
+                return instance.act(dict(time_s=t, yaw_from_start_rad=0., gyro_z_rad_s=0.,
+                                         image_time_s=t, reset_id=0, rgb=rgb))
+            tick(0.)
+            instance._lock(locked, 0.)
+            self.assertTrue(all(pwm > 0 for pwm in tick(.2)["motor_pwm"]))
+            for t in (.4, .6, .8, 1.):
+                result = tick(t)
+            self.assertIsNotNone(instance.pile_radius)
+            vx, vy, _ = orbit_command(locked, 0., math.pi, instance.pile_radius)[0]
+            self.assertLessEqual(vx, 0.)
+            self.assertGreater(abs(vy), .07)
+            self.assertTrue(any(pwm < 0 for pwm in result["motor_pwm"]))
+
+    def test_stationary_floor_or_closing_disk_cannot_trigger_pile(self):
+        with patch.object(orbit_policy, "OrbitVision") as vision:
+            for advance, closing in ((0., 0.), (.022, .022), (None, 0.)):
+                vision.return_value.floor_advance.return_value = advance
+                instance = orbit_policy.Policy({"side": "A", "camera": {}})
+                instance._lock(disk(10, .65), 0.)
+                instance.disks = ()
+                instance.advancing_to_lock = True
+                for k in range(5):
+                    t = k * .2
+                    instance.last_seen = t
+                    instance.lock = disk(10, .65 - k * closing)
+                    instance._check_pile(t, 0., None)
+                self.assertIsNone(instance.pile_radius)
