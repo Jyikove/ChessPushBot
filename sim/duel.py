@@ -145,6 +145,17 @@ def panel(images,overview,t,points,env,labels,strategy_ids,telemetry):
             cv2.rectangle(canvas,(x-4,62),(x+154,82),(22,26,31),-1)
             cv2.putText(canvas,f"JOIN CAND. {overlay['return_pickup']}",(x,77),0,.46,
                         (80,235,140),1,cv2.LINE_AA)
+        direction=overlay.get("orbit_direction")
+        if direction is not None:
+            label={1:"ARC CCW",-1:"ARC CW","upper":"SIDE +90","lower":"SIDE -90"}[direction]
+            cv2.rectangle(canvas,(x+160,62),(x+270,82),(22,26,31),-1)
+            cv2.putText(canvas,label,(x+164,77),0,.46,(80,235,140),1,cv2.LINE_AA)
+        push=overlay.get("push_result")
+        if push is not None:
+            label=(f"IMU IMPACT {push['accel_x_m_s2']:+.2f} m/s2"
+                   if push["reason"]=="accel_falling_edge" else "PUSH TIMEOUT")
+            cv2.rectangle(canvas,(x-4,62),(x+190,82),(22,26,31),-1)
+            cv2.putText(canvas,label,(x,77),0,.46,(80,235,140),1,cv2.LINE_AA)
         cv2.rectangle(canvas,(x-4,7),(x+439,56),(22,26,31),-1)
         cv2.putText(canvas,f"STRATEGY {strategy_id} | {field_color} | {labels[slot]}",
                     (x,27),0,.55,color,1,cv2.LINE_AA)
@@ -192,7 +203,8 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                 worker.send(dict(protocol_version=1,side=side,starting_xy_m=STARTS[side][:2],
                                  starting_yaw_rad=HEADINGS[side],goal_xyxy_m=bounds("goal_"+side),
                                  field_size_m=[FIELD_WIDTH_M,FIELD_DEPTH_M],camera=camera,
-                                 motor_order=["FL","FR","RL","RR"],video_debug=args.video))
+                                 motor_order=["FL","FR","RL","RR"],video_debug=args.video,
+                                 random_seed=2*args.seed+(side=="B")))
             faults={}
             for side, worker in zip("AB",workers,strict=True):
                 try:

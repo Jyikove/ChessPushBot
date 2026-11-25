@@ -34,6 +34,50 @@ class OrbitPolicyTest(unittest.TestCase):
         self.assertEqual(orbit_command(target, math.pi / 2, math.pi / 2), ((0., 0., 0.), True))
         self.assertFalse(orbit_command(target, math.pi / 2, math.pi)[1])
 
+    def test_requested_orbit_direction_beats_shortest_arc(self):
+        target = disk(10, .31)
+        ccw, _ = orbit_command(target, math.pi / 4, math.pi, direction=1)
+        cw, _ = orbit_command(target, math.pi / 4, math.pi, direction=-1)
+        self.assertLess(ccw[1], 0.)
+        self.assertGreater(cw[1], 0.)
+
+    def test_each_lock_draws_a_reproducible_direction(self):
+        def headings(seed, side_only):
+            instance = orbit_policy.Policy({"side": "A", "camera": {}, "random_seed": seed})
+            values = []
+            for time in range(12):
+                instance._lock(disk(10, .31), time, side_only=side_only)
+                values.append(instance.push_yaw if side_only else instance.orbit_direction)
+            return values
+
+        with patch.object(orbit_policy, "OrbitVision"):
+            directions = headings(230, False)
+            self.assertEqual(directions, headings(230, False))
+            self.assertEqual(set(directions), {-1, 1})
+            self.assertEqual(set(headings(230, True)), {-math.pi / 2, math.pi / 2})
+
+    def test_deep_push_needs_a_negative_falling_edge_near_home(self):
+        with patch.object(orbit_policy, "OrbitVision"):
+            instance = orbit_policy.Policy({"side": "A", "camera": {}})
+            instance.lock = disk(10, .23)
+            instance.last_seen = 0.
+            instance.disks, instance.in_goals = (), {}
+            instance.goals, instance.wall = {}, .20
+            instance._start_home_push(0.)
+            instance.home_near = True
+            instance._push_home(.6, math.pi, 0., [0., -2.5])
+            self.assertEqual(instance.phase, "deep_push")
+            instance.goals = {"A": Goal("A", .23, 0., .57)}
+            instance.wall = None
+            instance._push_home(.7, math.pi, 0., [-2.5, -.7, .1])
+            self.assertEqual(instance.phase, "deep_push")
+            instance.goals = {}
+            action = instance._push_home(.8, math.pi, 0., [-2.5, -.7])
+            self.assertEqual(instance.phase, "retreat")
+            self.assertEqual(instance.push_result["reason"], "accel_falling_edge")
+            self.assertEqual(instance.push_result["accel_x_m_s2"], -2.5)
+            self.assertTrue(all(pwm < 0 for pwm in action["motor_pwm"]))
+
     def test_return_lane_can_join_more_than_four_chessmen(self):
         load = Disk(.23, -.11, (300., 350.), "A", 1)
         group = [Disk(.31 + i * .04, .07, (340., 295.), "A", 1) for i in range(6)]
@@ -69,7 +113,7 @@ class OrbitPolicyTest(unittest.TestCase):
             tick(3., math.pi / 4)
             tick(3.5, math.pi / 4)
             self.assertEqual(instance.phase, "orbit_side")
-            self.assertAlmostEqual(instance.push_yaw, math.pi / 2)
+            self.assertAlmostEqual(abs(instance.push_yaw), math.pi / 2)
 
 
     def test_pile_switch_releases_forward_pressure_at_long_range(self):

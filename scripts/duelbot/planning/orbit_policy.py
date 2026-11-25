@@ -1,5 +1,6 @@
 """Opening, locked orbit, deep delivery and start-strip recovery."""
 import math
+import random
 
 import numpy as np
 
@@ -8,7 +9,10 @@ from core import wrap
 from ..decision.routes import opening_target, return_pickup
 from ..execution.drive import motor_action
 from ..perception.orbit_vision import OrbitVision
-from ..settings import HOME_HEADING as HOME, MATCH_SECONDS
+from ..settings import (
+    HOME_HEADING as HOME, MATCH_SECONDS, PUSH_IMPACT_DROP_M_S2,
+    PUSH_IMPACT_MIN_M_S2, PUSH_TIMEOUT_S,
+)
 from .orbit import RADIUS_M, orbit_command
 from .policy import Policy as HeadingPolicy
 
@@ -24,8 +28,10 @@ class Policy(HeadingPolicy):
         self.opponent = "B" if self.team == "A" else "A"
         self.vision = OrbitVision(setup["camera"])
         self.video_debug = setup.get("video_debug", False)
+        self.rng = random.Random(setup.get("random_seed"))
         self.reset_id = None
         self.phase = "opening"
+        self.push_result = None
 
     def video_overlay(self):
         overlay = dict(getattr(self.vision, "paint_lines", {}))
@@ -34,19 +40,31 @@ class Policy(HeadingPolicy):
                 overlay["target"] = dict(pixel=self.lock.pixel, points=self.target_points)
         if self.phase.startswith("orbit") and self.pile_radius is not None:
             overlay["pile_orbit"] = True
+        if self.phase.startswith("orbit"):
+            overlay["orbit_direction"] = self.orbit_direction if self.orbit_direction is not None else (
+                "upper" if self.push_yaw > 0 else "lower")
         if self.phase == "deep_push" and self.pickup_visible:
             overlay["return_pickup"] = self.pickup_visible
+        if self.phase == "retreat" and self.push_result is not None:
+            overlay["push_result"] = self.push_result
         return overlay
 
     def _enter(self, phase, now):
         super()._enter(phase, now)
         self.aligned_frames = 0
 
+    def _drive(self, forward, lateral, heading, yaw, rate):
+        if forward == 0. and lateral == 0.:
+            return super()._drive(forward, lateral, heading, yaw, rate, turn_gain=4.1, turn_limit=2.35)
+        return super()._drive(forward, lateral, heading, yaw, rate)
+
     def _lock(self, disk, now, *, side_only=False):
         self.lock = disk
         self.last_seen = now
         self.target_points = disk.points
-        self.push_yaw = SIDE if side_only else HOME
+        chosen = self.rng.choice((-1, 1))
+        self.push_yaw = chosen * SIDE if side_only else HOME
+        self.orbit_direction = None if side_only else chosen
         self.pile_radius = None
         self.approach_sample = None
         self.pile_samples = 0
@@ -130,7 +148,7 @@ class Policy(HeadingPolicy):
         if now - self.last_seen > .26:
             self.advancing_to_lock = False
             return STOP
-        command, aligned = orbit_command(self.lock, yaw, self.push_yaw, self.pile_radius)
+        command, aligned = orbit_command(self.lock, yaw, self.push_yaw, self.pile_radius, self.orbit_direction)
         if fresh:
             self.aligned_frames = self.aligned_frames + 1 if aligned else 0
         if self.aligned_frames >= 2:
@@ -149,12 +167,14 @@ class Policy(HeadingPolicy):
     def _start_home_push(self, now):
         self.goal_seen_at = -math.inf
         self.near_back_edge = False
-        self.deep_limit = None
+        self.goal_entry_seen = False
+        self.push_result = None
+        self.previous_push_accel = None
         self.home_near = False
         self.pickup_visible = 0
         self._enter("deep_push", now)
 
-    def _push_home(self, now, yaw, rate):
+    def _push_home(self, now, yaw, rate, accel=()):
         goal = self.goals.get(self.team)
         if self.lock and now - self.last_seen < .26:
             self.home_near |= self.lock.forward <= .275 and abs(self.lock.lateral) <= .12
@@ -163,15 +183,28 @@ class Policy(HeadingPolicy):
             return self._drive(0., 0., yaw, yaw, rate)
         if goal is not None:
             self.goal_seen_at = now
+            if goal.forward <= .30 and abs(goal.lateral) < .20:
+                self.goal_entry_seen = True
             if goal.far is not None and goal.far < .35 and abs(goal.lateral) < .12:
                 self.near_back_edge = True
         recent_goal = now - self.goal_seen_at < .9
-        if ((recent_goal or self.near_back_edge) and self.wall is not None and self.wall <= .225):
-            self._enter("retreat", now)
-            return self._drive(-.17, 0., HOME, yaw, rate)
-        if self.near_back_edge and self.deep_limit is None:
-            self.deep_limit = now + 1.45
-        if now - self.since >= 11. or (self.deep_limit is not None and now >= self.deep_limit):
+        armed = self.home_near and now - self.since >= .4 and (
+            self.goal_entry_seen or self.near_back_edge
+            or (recent_goal and self.wall is not None and self.wall <= .30))
+        for sample in accel:
+            previous = self.previous_push_accel
+            self.previous_push_accel = sample if math.isfinite(sample) else None
+            if (armed and previous is not None and self.previous_push_accel is not None
+                    and sample <= -PUSH_IMPACT_MIN_M_S2
+                    and previous - sample >= PUSH_IMPACT_DROP_M_S2):
+                self.push_result = dict(reason="accel_falling_edge", accel_x_m_s2=sample,
+                                        drop_m_s2=previous - sample, time_s=now)
+                break
+        if not accel:
+            self.previous_push_accel = None
+        if self.push_result is None and now - self.since >= PUSH_TIMEOUT_S:
+            self.push_result = dict(reason="timeout", time_s=now)
+        if self.push_result is not None:
             self._enter("retreat", now)
             return self._drive(-.17, 0., HOME, yaw, rate)
         lateral = float(np.clip(.65 * goal.lateral, -.085, .085)) if goal else 0.
@@ -183,7 +216,7 @@ class Policy(HeadingPolicy):
                 self.disks, self.team, self.in_goals.get(self.team, ()))
             if self.pickup_visible:
                 lateral = pickup_lane
-        return self._drive(.12 if self.near_back_edge else .20, lateral, HOME, yaw, rate)
+        return self._drive(.16 if self.near_back_edge else .28, lateral, HOME, yaw, rate)
 
     def _side_push(self, now, yaw, rate):
         goal = self.goals.get(self.opponent)
@@ -197,9 +230,9 @@ class Policy(HeadingPolicy):
             self.side_exit_after = now + 1.65
         if now - self.since >= 8. or (self.side_exit_after is not None and now >= self.side_exit_after):
             self._enter("side_reacquire", now)
-            return self._drive(-.12, 0., SIDE, yaw, rate)
+            return self._drive(-.12, 0., self.push_yaw, yaw, rate)
         lateral = float(np.clip(self.lock.lateral, -.10, .10)) if tracked else 0.
-        return self._drive(.15, lateral, SIDE, yaw, rate)
+        return self._drive(.15, lateral, self.push_yaw, yaw, rate)
 
     def _recover(self, now, yaw, rate):
         candidate = opening_target(self.outside, self.team)
@@ -242,6 +275,7 @@ class Policy(HeadingPolicy):
             self.vision.reset()
             self.stamp = None
             self.lock = None
+            self.push_result = None
             self.still_reference, self.last_motion = None, False
             self._enter("opening", now)
         stamp = obs["image_time_s"]
@@ -265,12 +299,19 @@ class Policy(HeadingPolicy):
             if now - self.since < .65:
                 return self._drive(-.16, 0., self.escape_yaw, yaw, rate)
             self._begin_scan(now, self.escape_yaw)
+        push_action = None
+        if self.phase == "deep_push":
+            push_action = self._push_home(now, yaw, rate, obs.get("accel_x_m_s2", ()))
+            if self.phase != "deep_push":
+                return push_action
         stalled = self.phase not in ("opening", "inspect_start", "seek", "give_way") and fresh and (
             self._stalled(now, yaw, obs["rgb"]))
         if (self.blocked and self.phase not in ("retreat", "turn_zero")) or stalled:
             self.escape_yaw = yaw
             self._enter("give_way", now)
             return self._drive(-.16, 0., yaw, yaw, rate)
+        if push_action is not None:
+            return push_action
 
         if self.phase == "opening":
             if self.wall is not None and self.wall <= .31:
@@ -293,7 +334,7 @@ class Policy(HeadingPolicy):
             return self._side_push(now, yaw, rate)
         if self.phase == "side_reacquire":
             if now - self.since < .7:
-                return self._drive(-.13, 0., SIDE, yaw, rate)
+                return self._drive(-.13, 0., self.push_yaw, yaw, rate)
             if fresh:
                 outside = (self.lock is not None and self.last_seen == now and self.opponent in self.goals
                            and self.lock not in self.in_goals.get(self.opponent, ()))
@@ -303,9 +344,7 @@ class Policy(HeadingPolicy):
                 return self._orbit(now, yaw, rate, fresh)
             if now - self.since >= 1.3:
                 self._begin_scan(now, yaw)
-            return self._drive(0., 0., SIDE, yaw, rate)
-        if self.phase == "deep_push":
-            return self._push_home(now, yaw, rate)
+            return self._drive(0., 0., self.push_yaw, yaw, rate)
         if self.phase == "retreat":
             if (now - self.since >= 1.0 and self.wall is not None and self.wall >= .48
                     or now - self.since >= 1.75):

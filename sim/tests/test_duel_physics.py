@@ -28,6 +28,11 @@ class DualCarTest(unittest.TestCase):
         self.assertAlmostEqual(env.time,.3)
         self.assertEqual(env.sensor_packet(0)["time_s"],env.sensor_packet(1)["time_s"])
         self.assertFalse({"pose","opponent","score"} & env.sensor_packet(1).keys())
+        for slot in (0, 1):
+            accel=env.sensor_packet(slot)["accel_x_m_s2"]
+            self.assertEqual(len(accel),10)
+            self.assertTrue(np.isfinite(accel).all())
+            self.assertGreater(np.mean(accel),0.)
 
     def test_referee_reset_preserves_pieces_and_match_time(self):
         env=self.env
@@ -38,6 +43,7 @@ class DualCarTest(unittest.TestCase):
         env._reset_cars()
         self.assertEqual(env.time,0.)
         self.assertEqual(env.epoch,1)
+        self.assertEqual(env.sensor_packet(0)["accel_x_m_s2"],[])
         for address,start in zip(env.qpos,env.spawn,strict=True):
             np.testing.assert_array_equal(env.d.qpos[address:address+7],start)
         for address in piece_addresses:

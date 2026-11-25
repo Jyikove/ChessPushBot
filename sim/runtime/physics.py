@@ -34,6 +34,7 @@ class Physics:
   tilt=xml.find('.//body[@name="tilt_body"]');E.SubElement(tilt,'camera',name='onboard')
   apply_scene(xml,profile,rf)
   world=xml.find('worldbody')
+  E.SubElement(world.find("body[@name='car']"),'site',name='imu_body',size='.001',rgba='0 0 0 0',group='5')
   if opponent is not None:
    start,heading=opponent
    second=deepcopy(world.find("body[@name='car']"))
@@ -42,6 +43,9 @@ class Physics:
    second.set('pos',' '.join(map(str,start)))
    second.set('quat',f'{math.cos(heading/2)} 0 0 {math.sin(heading/2)}')
    world.append(second)
+  sensors=E.SubElement(xml,'sensor')
+  for suffix in ('','_B') if opponent is not None else ('',):
+   E.SubElement(sensors,'accelerometer',name='imu_accel'+suffix,site='imu_body'+suffix)
   apply_room(xml,appearance);self.camera_gain=camera_response(appearance,self.map.shape[:2])
   E.SubElement(world,'camera',name='overview',pos='1.5 1 3',xyaxes='1 0 0 0 1 0',fovy='60')
   assets={}
@@ -53,6 +57,8 @@ class Physics:
    source=Path(element.get('file'));name=element.get('name')+source.suffix
    assets[name]=source.read_bytes();element.set('file',name)
   self.m=mujoco.MjModel.from_xml_string(E.tostring(xml,encoding='unicode'),assets=assets);self.d=mujoco.MjData(self.m)
+  self.accel_addresses=tuple(int(self.m.sensor(name).adr[0]) for name in ('imu_accel','imu_accel_B')[:1+(opponent is not None)])
+  self.accel_windows=[[] for _ in self.accel_addresses]
   self.room_lighting=appearance!='baseline'
   if self.room_lighting:
    light_names=[mujoco.mj_id2name(self.m,mujoco.mjtObj.mjOBJ_LIGHT,index) for index in range(self.m.nlight)]
@@ -102,7 +108,13 @@ class Physics:
  def obs(self):
   if self.rgb is None or self.steps%48==0:self.rgb=self.render();self.image_time=self.time
   return dict(time_s=self.time,dt_s=.1,rgb=self.rgb.copy(),image_time_s=self.image_time,pose=self.pose())
+ def sample_accel_x(self):
+  # Keep ~100 Hz samples in each 10 Hz control packet so impacts survive batching.
+  if (self.steps*100)//240 != ((self.steps-1)*100)//240:
+   for address,window in zip(self.accel_addresses,self.accel_windows,strict=True):
+    window.append(float(self.d.sensordata[address]))
  def step(self,a,ref):
+  self.accel_windows[0].clear()
   self.last_control_contacts=set();u=np.array(validate_action(a));self.delay.append((self.steps+6,u))
   for _ in range(24):
    while self.delay and self.delay[0][0]<=self.steps:_,self.u=self.delay.pop(0)
@@ -111,6 +123,7 @@ class Physics:
    self.d.xfrc_applied[:]=0;self.d.xfrc_applied[self.car,:3]=fw;self.d.xfrc_applied[self.car,5]=torque
    self.max_force=max(self.max_force,float(np.linalg.norm(fw)))
    mujoco.mj_step(self.m,self.d);self.steps+=1
+   self.sample_accel_x()
    self.contacts+=sum(1 for x in self.d.contact if ('piece_' in (mujoco.mj_id2name(self.m,mujoco.mjtObj.mjOBJ_GEOM,int(x.geom1)) or '') or 'piece_' in (mujoco.mj_id2name(self.m,mujoco.mjtObj.mjOBJ_GEOM,int(x.geom2)) or '')))
    for contact in self.d.contact:
     a,b=int(contact.geom1),int(contact.geom2);ba,bb=int(self.m.geom_bodyid[a]),int(self.m.geom_bodyid[b])

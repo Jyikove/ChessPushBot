@@ -45,8 +45,8 @@ class Policy:
         self.last_motion = False
         self._enter("search", obs["time_s"])
 
-    def _drive(self, forward, lateral, heading, yaw, rate):
-        turn = np.clip(2.9 * wrap(heading - yaw) - .18 * rate, -1.6, 1.6)
+    def _drive(self, forward, lateral, heading, yaw, rate, *, turn_gain=2.9, turn_limit=1.6):
+        turn = np.clip(turn_gain * wrap(heading - yaw) - .18 * rate, -turn_limit, turn_limit)
         self.last_motion = math.hypot(forward, lateral) > .07 or abs(turn) > .25
         return motor_action((forward, lateral), turn)
 
