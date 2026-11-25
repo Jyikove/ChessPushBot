@@ -87,10 +87,6 @@ class Policy(HeadingPolicy):
                 self._lock(candidate, now, side_only=candidate in self.in_goals.get(self.opponent, ()))
                 return self._orbit(now, yaw, rate, fresh)
         if scanning:
-            if self.wall is not None and self.wall < .29:
-                self.escape_yaw = yaw
-                self._enter("give_way", now)
-                return self._drive(-.16, 0., yaw, yaw, rate)
             if (aligned and now - self.since >= .72) or now - self.since >= 3.:
                 self.scan_index = (self.scan_index + 1) % len(SCAN_OFFSETS)
                 self.since = now
@@ -285,7 +281,7 @@ class Policy(HeadingPolicy):
         fresh = stamp != self.stamp
         if fresh:
             self.stamp = stamp
-            self.disks, self.goals, self.in_goals, self.outside, self.blocked, self.wall = (
+            self.disks, self.goals, self.in_goals, self.outside, self.wall = (
                 self.vision.inspect(obs["rgb"], self.team, debug=self.video_debug))
             if self.phase.startswith("orbit") or self.phase in ("side_push", "side_reacquire", "recover", "deep_push"):
                 self._reassociate(now)
@@ -295,7 +291,7 @@ class Policy(HeadingPolicy):
                 if self.phase.startswith("orbit"):
                     self._check_pile(now, yaw, obs["rgb"])
 
-        if self.phase == "give_way":
+        if self.phase == "escape_stall":
             if now - self.since < .65:
                 return self._drive(-.16, 0., self.escape_yaw, yaw, rate)
             self._begin_scan(now, self.escape_yaw)
@@ -304,21 +300,17 @@ class Policy(HeadingPolicy):
             push_action = self._push_home(now, yaw, rate, obs.get("accel_x_m_s2", ()))
             if self.phase != "deep_push":
                 return push_action
-        stalled = self.phase not in ("opening", "inspect_start", "seek", "give_way") and fresh and (
+        stalled = self.phase not in ("opening", "inspect_start", "seek") and fresh and (
             self._stalled(now, yaw, obs["rgb"]))
-        if (self.blocked and self.phase not in ("retreat", "turn_zero")) or stalled:
+        if stalled:
             self.escape_yaw = yaw
-            self._enter("give_way", now)
+            self._enter("escape_stall", now)
             return self._drive(-.16, 0., yaw, yaw, rate)
         if push_action is not None:
             return push_action
 
         if self.phase == "opening":
-            if self.wall is not None and self.wall <= .31:
-                self.escape_yaw = yaw
-                self._enter("give_way", now)
-                return self._drive(-.16, 0., yaw, yaw, rate)
-            if now - self.since < 2.:
+            if now - self.since < 2. and (self.wall is None or self.wall > .31):
                 return self._drive(.22, 0., 0., yaw, rate)
             self._enter("opening_turn", now)
         if self.phase == "opening_turn":

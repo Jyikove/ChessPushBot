@@ -35,6 +35,8 @@ python sim/duel.py --a sim/policies/orbit_chess.py --seed 115 --video
 
 每次锁棋独立随机选择绕行侧。同一比赛种子和场地方可重放该随机序列，录像用 `ARC CW/CCW` 或 `SIDE +90/-90` 标明选路。深推时视觉用于对齐和确认已进入压推区，车体纵向加速度出现负向下降沿后转入后撤。录像区分 `IMU IMPACT` 与超时撤退 `PUSH TIMEOUT`。
 
+指令持续运动但画面和航向持续变化不足时记录 `ESCAPE_STALL`，短退后重新找棋。开局看见近处挡板时提前开始转向。
+
 ## 策略接口
 
 策略入口为 Python 文件，导出 `Policy` 类。构造函数收 `setup`，包含阵营、发车中心和航向、球门边界、场地尺寸、相机标定和电机顺序。

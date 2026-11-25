@@ -97,7 +97,7 @@ class OrbitVision(Vision):
         memberships = {side: tuple(d for d in disks if self._within_mask(d, masks[side])) for side in goals}
         outside = tuple(d for d in disks if d.team == team and self._within_mask(d, band)
                         and d not in memberships.get(team, ()))
-        return disks, goals, memberships, outside, self._occupied(image), self.wall_distance(image)
+        return disks, goals, memberships, outside, self.wall_distance(image)
 
     def wall_distance(self, image):
         # The wall/floor seam must agree over multiple image columns.

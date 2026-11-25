@@ -93,12 +93,30 @@ class OrbitPolicyTest(unittest.TestCase):
             self.assertEqual(instance.phase, "scan")
             self.assertEqual(action, {"motor_pwm": [0, 0, 0, 0]})
 
+    def test_wall_turns_opening_and_only_stall_starts_escape(self):
+        with patch.object(orbit_policy, "OrbitVision") as vision:
+            vision.return_value.inspect.return_value = ((), {}, {}, (), .25)
+            instance = orbit_policy.Policy({"side": "A", "camera": {}})
+            observation = dict(yaw_from_start_rad=0., gyro_z_rad_s=0., reset_id=0,
+                               rgb=np.zeros((480, 640, 3)))
+
+            opening = instance.act(dict(observation, time_s=0., image_time_s=0.))
+            self.assertEqual(instance.phase, "opening_turn")
+            self.assertEqual(sum(opening["motor_pwm"]), 0)
+            instance._begin_scan(.2, 0.)
+            with patch.object(instance, "_stalled", side_effect=(False, True)):
+                instance.act(dict(observation, time_s=.2, image_time_s=.2))
+                self.assertEqual(instance.phase, "scan")
+                escape = instance.act(dict(observation, time_s=.4, image_time_s=.4))
+            self.assertEqual(instance.phase, "escape_stall")
+            self.assertTrue(all(pwm < 0 for pwm in escape["motor_pwm"]))
+
     def test_two_second_opening_and_side_only_target(self):
         target = disk(10, .35)
         with patch.object(orbit_policy, "OrbitVision") as vision:
             scene = vision.return_value
             scene.inspect.return_value = ((target,), {"B": Goal("B", .3, 0.)},
-                                          {"B": (target,)}, (), False, None)
+                                          {"B": (target,)}, (), None)
             scene.motion_image.return_value = np.zeros((39, 112), dtype=np.uint8)
             instance = orbit_policy.Policy({"side": "A", "camera": {}})
             def tick(t, heading):
@@ -120,7 +138,7 @@ class OrbitPolicyTest(unittest.TestCase):
         locked = disk(10, .56)
         with patch.object(orbit_policy, "OrbitVision") as vision:
             scene = vision.return_value
-            scene.inspect.return_value = ((locked,), {}, {}, (), False, None)
+            scene.inspect.return_value = ((locked,), {}, {}, (), None)
             scene.motion_image.return_value = np.zeros((39, 112), dtype=np.uint8)
             scene.floor_advance.return_value = .022
             instance = orbit_policy.Policy({"side": "A", "camera": {}})
