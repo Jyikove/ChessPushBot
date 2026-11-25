@@ -252,7 +252,7 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--a",type=Path,default=SIM/"policies/near_side.py")
+    parser.add_argument("--a",type=Path,default=SIM/"policies/behind_pile.py")
     parser.add_argument("--b",type=Path,default=SIM/"policies/behind_pile.py")
     parser.add_argument("--seed",type=int,default=77)
     parser.add_argument("--appearance",choices=list(PRESETS),default="overcast")

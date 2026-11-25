@@ -31,12 +31,19 @@ def main(path):
     module = importlib.util.module_from_spec(spec)
     with redirect_stdout(sys.stderr):
         spec.loader.exec_module(module)
-        policy = module.Policy(json.loads(sys.stdin.readline()))
+        setup = json.loads(sys.stdin.readline())
+        uses_odometry = getattr(module.Policy, "uses_wheel_odometry", True)
+        if not uses_odometry:
+            for key in ("starting_xy_m", "goal_xyxy_m"):
+                setup.pop(key, None)
+        policy = module.Policy(setup)
     print('{"ready":true}',flush=True)
     image = None
     image_time = None
     for line in sys.stdin:
         observation = json.loads(line)
+        if not uses_odometry:
+            observation.pop("encoder_m", None)
         encoded = observation.pop("camera_png")
         if encoded is not None:
             bgr = cv2.imdecode(np.frombuffer(base64.b64decode(encoded),np.uint8),cv2.IMREAD_COLOR)
