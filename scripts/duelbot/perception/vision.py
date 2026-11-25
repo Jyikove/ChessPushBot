@@ -29,6 +29,12 @@ class Vision:
     def reset(self):
         self.previous_ranks.clear()
 
+    @staticmethod
+    def motion_image(image):
+        # A fixed image crop is only used to test for a change over time.
+        gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+        return cv2.resize(gray[155:350, 40:600], (112, 39), interpolation=cv2.INTER_AREA)
+
     def _floor_point(self, x, y, height=0.):
         pixel = np.asarray([[[x, y]]], dtype=float)
         u, v = cv2.undistortPoints(pixel, self.intrinsics, self.distortion)[0, 0]

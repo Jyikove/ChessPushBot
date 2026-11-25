@@ -21,6 +21,7 @@ class HeadingPolicyTest(unittest.TestCase):
         self.vision = camera.start().return_value
         self.addCleanup(camera.stop)
         self.vision.sense.return_value = ((), {}, {}, False)
+        self.vision.motion_image.return_value = np.zeros((39, 112), dtype=np.uint8)
         self.image = np.zeros((480, 640, 3), dtype=np.uint8)
 
     def observation(self, t, yaw=0., rgb=None, **extra):
@@ -58,3 +59,15 @@ class HeadingPolicyTest(unittest.TestCase):
         stale = self.observation(2.)
         stale["image_time_s"] = 1.
         self.assertEqual(instance.act(stale), {"motor_pwm": [0, 0, 0, 0]})
+
+    def test_stall_needs_persistent_camera_and_heading_evidence(self):
+        instance = policy.Policy({"side": "A", "camera": {}})
+        instance._reset(self.observation(0.))
+        instance.last_motion = True
+        tile = np.tile(np.array([0, 255], dtype=np.uint8), (39, 56))
+        self.vision.motion_image.side_effect = lambda frame: frame
+        self.assertFalse(instance._stalled(0., 0., tile))
+        self.assertFalse(instance._stalled(1.2, 0., tile))
+        self.assertFalse(instance._stalled(1.4, .06, tile))
+        self.assertFalse(instance._stalled(1.6, .06, 255 - tile))
+        self.assertTrue(instance._stalled(3.2, .06, 255 - tile))

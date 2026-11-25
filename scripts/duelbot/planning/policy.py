@@ -1,6 +1,7 @@
 """Visual-servo state machine. Heading is the only vehicle pose state."""
 import math
 
+import cv2
 import numpy as np
 
 from core import wrap
@@ -40,11 +41,32 @@ class Policy:
         self.reacquire = 0
         self.raid_history = 0
         self.finish_after = None
+        self.still_reference = None
+        self.last_motion = False
         self._enter("search", obs["time_s"])
 
     def _drive(self, forward, lateral, heading, yaw, rate):
         turn = np.clip(2.9 * wrap(heading - yaw) - .18 * rate, -1.6, 1.6)
+        self.last_motion = math.hypot(forward, lateral) > .07 or abs(turn) > .25
         return motor_action((forward, lateral), turn)
+
+    def _stalled(self, now, yaw, image):
+        if not self.last_motion or self.phase in ("yield", "retreat", "raid_exit"):
+            self.still_reference = None
+            return False
+        gray = self.vision.motion_image(image)
+        if float(gray.std()) < 8.:
+            self.still_reference = None
+            return False
+        if self.still_reference is not None:
+            since, previous_yaw, previous_image = self.still_reference
+            if abs(wrap(yaw - previous_yaw)) < .035 and np.mean(cv2.absdiff(gray, previous_image) > 12) < .035:
+                if now - since < 1.4:
+                    return False
+                self.still_reference = None
+                return True
+        self.still_reference = now, yaw, gray
+        return False
 
     def _search_heading(self, home=False):
         offset = SEARCH_HEADINGS[self.search_index]
@@ -188,6 +210,8 @@ class Policy:
         now, yaw, rate = obs["time_s"], obs["yaw_from_start_rad"], obs["gyro_z_rad_s"]
         stamp = obs["image_time_s"]
         if now >= MATCH_SECONDS or obs["rgb"] is None or stamp is None or now - stamp > .35:
+            self.last_motion = False
+            self.still_reference = None
             return motor_action((0., 0.), 0.)
         fresh = stamp != self.stamp
         if fresh:
@@ -199,7 +223,8 @@ class Policy:
                 return self._drive(-.16, self.escape_side * .10, yaw, yaw, rate)
             self._enter(self.resume_phase, now)
             self._next_look(now)
-        if self.blocked and self.phase != "retreat":
+        stalled = fresh and self._stalled(now, yaw, obs["rgb"])
+        if (self.blocked and self.phase != "retreat") or stalled:
             self.resume_phase = ("find_home" if self.phase in ("turn_home", "find_home", "deliver") else "search")
             self.escape_side = 1 if self.search_index % 2 == 0 else -1
             self._enter("yield", now)
