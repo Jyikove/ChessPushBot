@@ -53,8 +53,12 @@ def main(path):
         observation.update(rgb=image,image_time_s=image_time)
         with redirect_stdout(sys.stderr):
             action = policy.act(observation)
+            overlay = policy.video_overlay() if setup.get("video_debug") and hasattr(policy, "video_overlay") else None
         validate_action(action)
-        print(json.dumps(dict(action=action,state=state_label(policy))),flush=True)
+        result = dict(action=action, state=state_label(policy))
+        if overlay is not None:
+            result["overlay"] = overlay
+        print(json.dumps(result),flush=True)
 
 
 if __name__=="__main__":

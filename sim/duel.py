@@ -124,6 +124,20 @@ def panel(images,overview,t,points,env,labels,strategy_ids,telemetry):
             cv2.rectangle(canvas,(a,b),(c,d),(80,235,140),1)
             cv2.putText(canvas,f'{detection["confidence"]:.2f}',(a,max(13,b-3)),0,.34,
                         (80,235,140),1,cv2.LINE_AA)
+        overlay=status.get("overlay",{})
+        offset=np.array([480*slot,0])
+        for name,mark in (("goal",(75,200,255)),("start",(245,184,66))):
+            for line in overlay.get(name,[]):
+                corners=np.rint(np.asarray(line)*.75+offset).astype(np.int32)
+                cv2.polylines(canvas,[corners],True,(20,24,28),4,cv2.LINE_AA)
+                cv2.polylines(canvas,[corners],True,mark,2,cv2.LINE_AA)
+        target=overlay.get("target")
+        if target is not None:
+            px,py=np.rint(np.asarray(target["pixel"])*.75+offset).astype(int)
+            cv2.circle(canvas,(px,py),12,(245,78,164),2,cv2.LINE_AA)
+            rank=target["points"] if target["points"] is not None else "?"
+            cv2.putText(canvas,f"LOCK {rank}",(max(x,min(px+12,x+360)),max(74,py-8)),0,.44,
+                        (245,78,164),1,cv2.LINE_AA)
         cv2.rectangle(canvas,(x-4,7),(x+439,56),(22,26,31),-1)
         cv2.putText(canvas,f"STRATEGY {strategy_id} | {field_color} | {labels[slot]}",
                     (x,27),0,.55,color,1,cv2.LINE_AA)
@@ -142,6 +156,11 @@ def panel(images,overview,t,points,env,labels,strategy_ids,telemetry):
         cv2.putText(canvas,strategy_id,(px-5,py+5),0,.44,color,1,cv2.LINE_AA)
     cv2.putText(canvas,f"{t:05.1f} s    Strategy A {strategy_scores['A']} : {strategy_scores['B']} Strategy B",
                 (185,742),0,.65,(242,242,242),1,cv2.LINE_AA)
+    if any("overlay" in entry for entry in telemetry.values()):
+        for i,(label,color) in enumerate((("SCORE ZONE",(75,200,255)),("START STRIP",(245,184,66)),
+                                          ("LOCKED DISK",(245,78,164)))):
+            cv2.line(canvas,(16,391+i*30),(38,391+i*30),color,2,cv2.LINE_AA)
+            cv2.putText(canvas,label,(46,396+i*30),0,.47,color,1,cv2.LINE_AA)
     return np.ascontiguousarray(canvas[:,:,::-1])
 
 
@@ -166,7 +185,7 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                 worker.send(dict(protocol_version=1,side=side,starting_xy_m=STARTS[side][:2],
                                  starting_yaw_rad=HEADINGS[side],goal_xyxy_m=bounds("goal_"+side),
                                  field_size_m=[FIELD_WIDTH_M,FIELD_DEPTH_M],camera=camera,
-                                 motor_order=["FL","FR","RL","RR"]))
+                                 motor_order=["FL","FR","RL","RR"],video_debug=args.video))
             faults={}
             for side, worker in zip("AB",workers,strict=True):
                 try:
@@ -192,20 +211,23 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                 for slot,(side,worker) in enumerate(zip("AB",workers,strict=True)):
                     if side not in faults:
                         worker.send(env.sensor_packet(slot,encode(images[slot]) if fresh else None))
-                actions,states=[],[]
+                actions,states,overlays=[],[],[]
                 for side,worker in zip("AB",workers,strict=True):
                     action={"motor_pwm":[0]*4}
                     state="FAULT"
+                    overlay=None
                     if side not in faults:
                         try:
                             candidate=worker.receive()
                             validate_action(candidate["action"])
                             state=candidate["state"]
                             action=candidate["action"]
+                            overlay=candidate.get("overlay")
                         except (ValueError,RuntimeError,KeyError,TypeError) as error:
                             faults[side]=dict(time_s=env.time,error=str(error))
                     actions.append(action)
                     states.append(state)
+                    overlays.append(overlay)
                 trace.write(json.dumps(dict(t=env.time,reset_id=env.epoch,actions=actions))+"\n")
                 if fresh:
                     points=env.scoreboard()
@@ -219,6 +241,8 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                             heading=env.sensor_packet(slot)["yaw_from_start_rad"]+HEADINGS[side]
                             telemetry[side]=dict(state=state,heading_deg=(np.rad2deg(heading)+180)%360-180,
                                                  yolo=postprocess(raw,transform))
+                            if overlays[slot] is not None:
+                                telemetry[side]["overlay"]=overlays[slot]
                         telemetry_trace.write(json.dumps(dict(t=env.time,**telemetry))+"\n")
                         encoder.stdin.write(panel(images,env.render(True),env.time,points,env,
                                                   [p.stem for p in policies],strategy_ids,telemetry).tobytes())
