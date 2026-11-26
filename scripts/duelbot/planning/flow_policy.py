@@ -1,0 +1,179 @@
+"""The diagram's search, visual approach, side push or orbit, and delivery loop."""
+import math
+
+from core import wrap
+
+from ..decision.routes import opening_target
+from ..execution.drive import motor_action
+from ..settings import HOME_HEADING as HOME, MATCH_SECONDS, PUSH_IMPACT_DROP_M_S2, PUSH_IMPACT_MIN_M_S2
+from .orbit import orbit_command
+from .orbit_policy import Policy as OrbitPolicy, SIDE, STOP
+
+SEARCH_ADVANCE_S = 2.
+SEARCH_TURN_RAD_S = 2.35
+APPROACH_ORBIT_M = .42
+
+
+class Policy(OrbitPolicy):
+    def _start_search(self, now, yaw, *, full=False):
+        self.lock = None
+        self.scan_lock = False
+        self.search_direction = self.rng.choice((-1, 1))
+        self.search_yaw = yaw
+        self.swept = 0.
+        self._enter("scan_full" if full else "scan_half", now)
+
+    def _candidate(self):
+        own_goal = self.in_goals.get(self.team, ())
+        own = opening_target(self.disks, self.team, own_goal)
+        if own is not None and own.points in (10, 5):
+            return own
+        return max((d for d in self.disks if d not in own_goal and d.forward >= .22),
+                   default=None, key=lambda d: d.forward)
+
+    def _approach(self, now, yaw, rate, candidate):
+        if candidate is not None:
+            self.lock, self.last_seen = candidate, now
+            self.target_points = candidate.points
+        if self.lock is None or now - self.last_seen > .45:
+            self._start_search(now, yaw)
+            return motor_action((0., 0.), self.search_direction * SEARCH_TURN_RAD_S)
+        disk = self.lock
+        bearing = math.atan2(disk.lateral, disk.forward)
+        if math.hypot(disk.forward, disk.lateral) <= APPROACH_ORBIT_M and abs(bearing) < .18:
+            side = disk in self.in_goals.get(self.opponent, ())
+            self._lock(disk, now, side_only=side, scan_target=True, yaw=yaw)
+            self.reversed_orbit = False
+            return self._place(now, yaw, rate, False, False)
+        return self._drive(.20 if abs(bearing) < .27 else 0., 0., wrap(yaw + bearing), yaw, rate)
+
+    def _search(self, now, yaw, rate, candidate):
+        if candidate is not None:
+            self._enter("approach", now)
+            return self._approach(now, yaw, rate, candidate)
+        if self.phase in ("scan_half", "scan_full"):
+            self.swept += self.search_direction * wrap(yaw - self.search_yaw)
+            self.search_yaw = yaw
+            limit = math.pi if self.phase == "scan_half" else math.tau
+            if self.swept < limit:
+                self.last_motion = True
+                return motor_action((0., 0.), self.search_direction * SEARCH_TURN_RAD_S)
+            if self.phase == "scan_full":
+                self._start_search(now, yaw)
+                return motor_action((0., 0.), self.search_direction * SEARCH_TURN_RAD_S)
+            self._enter("face_zero", now)
+        if self.phase == "face_zero":
+            if abs(wrap(yaw)) > .09:
+                return self._drive(0., 0., 0., yaw, rate)
+            self._enter("advance", now)
+        if now - self.since < SEARCH_ADVANCE_S:
+            return self._drive(.22, 0., 0., yaw, rate)
+        self._start_search(now, yaw, full=True)
+        return motor_action((0., 0.), self.search_direction * SEARCH_TURN_RAD_S)
+
+    def _place(self, now, yaw, rate, fresh, contact):
+        timed_out = now - self.since >= 16.
+        lost = now - self.last_seen > .65
+        if (contact or timed_out) and self.phase == "orbit_home" and not self.reversed_orbit and not lost:
+            self.orbit_direction *= -1
+            self.reversed_orbit = True
+            self._enter("orbit_home", now)
+        elif lost or contact or timed_out:
+            self._start_search(now, yaw)
+            return self._search(now, yaw, rate, None)
+        if now - self.last_seen > .26:
+            self.last_motion = False
+            return STOP
+        command, aligned = orbit_command(self.lock, yaw, self.push_yaw, direction=self.orbit_direction)
+        if fresh:
+            self.aligned_frames = self.aligned_frames + 1 if aligned else 0
+        if self.aligned_frames >= 2:
+            if self.phase == "orbit_side":
+                self._enter("side_push", now)
+            else:
+                self._start_home_push(now)
+            return STOP
+        forward, lateral, turn = command
+        self.last_motion = math.hypot(forward, lateral) > .04 or abs(turn) > .25
+        return motor_action((forward, lateral), turn)
+
+    def _hit(self, accel):
+        impact = False
+        for sample in accel:
+            previous = self.last_accel_x
+            self.last_accel_x = sample
+            impact |= (previous is not None and sample <= -PUSH_IMPACT_MIN_M_S2
+                       and previous - sample >= PUSH_IMPACT_DROP_M_S2)
+        return impact
+
+    def _begin_scan(self, now):
+        # Deep delivery uses this when it loses the target before establishing possession.
+        self._start_search(now, self.current_yaw)
+
+    def _seek_target(self, now, yaw, rate, fresh):
+        return self._search(now, yaw, rate, self._candidate() if fresh else None)
+
+    def video_overlay(self):
+        overlay = super().video_overlay()
+        if self.phase in ("approach", "side_retreat") and self.lock is not None and self.stamp - self.last_seen <= .26:
+            overlay["target"] = dict(pixel=self.lock.pixel, points=self.target_points)
+        if self.phase == "orbit_home" and self.reversed_orbit:
+            overlay["orbit_retry"] = True
+        return overlay
+
+    def act(self, obs):
+        now, yaw, rate = obs["time_s"], obs["yaw_from_start_rad"], obs["gyro_z_rad_s"]
+        self.current_yaw = yaw
+        if self.reset_id != obs["reset_id"]:
+            self.reset_id = obs["reset_id"]
+            self.vision.reset()
+            self.stamp = None
+            self.last_accel_x = None
+            self.still_reference, self.last_motion = None, False
+            self._start_search(now, yaw)
+        stamp = obs["image_time_s"]
+        if now >= MATCH_SECONDS or stamp is None or obs["rgb"] is None or now - stamp > .35:
+            self.last_motion, self.still_reference = False, None
+            return STOP
+        fresh = stamp != self.stamp
+        if fresh:
+            self.stamp = stamp
+            self.disks, self.goals, self.in_goals, _, self.wall = self.vision.inspect(
+                obs["rgb"], self.team, debug=self.video_debug, wide_detection=True)
+            if self.phase in ("orbit_home", "orbit_side", "side_push", "deep_push"):
+                self._reassociate(now, yaw)
+        impact = self._hit(obs.get("accel_x_m_s2", ()))
+        if self.phase in ("scan_half", "scan_full", "face_zero", "advance"):
+            return self._search(now, yaw, rate, self._candidate() if fresh else None)
+        if self.phase == "approach":
+            return self._approach(now, yaw, rate, self._candidate() if fresh else None)
+        if self.phase.startswith("orbit"):
+            near_wall = self.wall is not None and self.wall < .28
+            stalled = fresh and self._stalled(now, yaw, obs["rgb"])
+            contact = now - self.since >= .45 and (stalled or (near_wall and impact))
+            return self._place(now, yaw, rate, fresh, contact)
+        if self.phase == "side_push":
+            if (now - self.since >= .40 and impact) or now - self.since >= 4.:
+                self._enter("side_retreat", now)
+                return self._drive(-.14, 0., self.push_yaw, yaw, rate)
+            tracked = self.lock is not None and now - self.last_seen <= .25
+            lateral = max(-.09, min(.09, self.lock.lateral)) if tracked else 0.
+            return self._drive(.18, lateral, self.push_yaw, yaw, rate)
+        if self.phase == "side_retreat":
+            if now - self.since < .65:
+                return self._drive(-.14, 0., self.push_yaw, yaw, rate)
+            self._enter("face_home", now)
+        if self.phase == "face_home":
+            if abs(wrap(HOME - yaw)) > .09:
+                return self._drive(0., 0., HOME, yaw, rate)
+            self._start_home_push(now)
+            # The side route returns home even when the pushed disk is below the camera.
+            self.home_near = True
+        if self.phase == "deep_push":
+            return self._push_home(now, yaw, rate, obs.get("accel_x_m_s2", ()))
+        if self.phase == "retreat":
+            if now - self.since < 1.4:
+                return self._drive(-.20, 0., HOME, yaw, rate)
+            self._start_search(now, yaw)
+            return self._search(now, yaw, rate, self._candidate() if fresh else None)
+        raise RuntimeError(f"Unknown diagram phase {self.phase}")

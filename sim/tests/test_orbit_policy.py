@@ -13,7 +13,7 @@ sys.path[:0] = [str(SIM / "runtime"), str(SIM.parent / "scripts")]
 from duelbot.decision.routes import opening_target, return_pickup
 from duelbot.modeling.observations import Disk, Goal
 from duelbot.planning.orbit import orbit_command
-from duelbot.planning import orbit_policy
+from duelbot.planning import flow_policy, orbit_policy
 
 
 def disk(points, forward, team="A"):
@@ -21,6 +21,33 @@ def disk(points, forward, team="A"):
 
 
 class OrbitPolicyTest(unittest.TestCase):
+    def test_diagram_half_scan_and_forward_search_edging(self):
+        with patch.object(orbit_policy, "OrbitVision"):
+            instance = flow_policy.Policy({"side": "A", "camera": {}, "random_seed": 230})
+            instance._start_search(0., 0.)
+            direction = instance.search_direction
+            for i in range(1, 5):
+                instance._search(i / 2, direction * i * .8, 0., None)
+            self.assertEqual(instance.phase, "face_zero")
+            instance._search(3., 0., 0., None)
+            self.assertEqual(instance.phase, "advance")
+            instance._search(4.9, 0., 0., None)
+            self.assertEqual(instance.phase, "advance")
+            instance._search(5., 0., 0., None)
+            self.assertEqual(instance.phase, "scan_full")
+
+    def test_diagram_changes_targets_on_approach_and_uses_side_route_in_enemy_zone(self):
+        with patch.object(orbit_policy, "OrbitVision"):
+            instance = flow_policy.Policy({"side": "A", "camera": {}})
+            first, next_target = disk(1, .6), disk(10, .35)
+            instance.in_goals = {"B": (next_target,)}
+            instance._start_search(0., 0.)
+            instance._search(0., 0., 0., first)
+            self.assertIs(instance.lock, first)
+            instance._approach(.2, 0., 0., next_target)
+            self.assertIs(instance.lock, next_target)
+            self.assertEqual(instance.phase, "orbit_side")
+
     def test_opening_priority_and_furthest_fallback(self):
         ten, five, far = disk(10, .34), disk(5, .62), disk(3, .94)
         enemy = disk(10, .42, "B")
