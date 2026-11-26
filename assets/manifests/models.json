@@ -571,8 +571,8 @@
     },
     {
       "path": "assets/robot/simulation.json",
-      "bytes": 80271,
-      "sha256": "a2ce5f3ca42bf29a435cfef78a2acc22a676adf75f7c293b163057e5c24ab3bf"
+      "bytes": 80327,
+      "sha256": "6ae8371be992a483296874cf561f1407902396c680b7c0fa9efe209e6fa11797"
     },
     {
       "path": "assets/robot/visual_board.obj",

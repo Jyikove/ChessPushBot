@@ -3,12 +3,14 @@
     {
       "name": "body",
       "file": "visual_body.obj",
-      "triangles": 1401
+      "triangles": 1401,
+      "double_sided": true
     },
     {
       "name": "wheel",
       "file": "visual_wheel.obj",
-      "triangles": 4335
+      "triangles": 4335,
+      "double_sided": true
     },
     {
       "name": "board",

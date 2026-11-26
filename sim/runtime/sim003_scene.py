@@ -11,6 +11,27 @@ from piece_spec import RADIUS_M,HALF_HEIGHT_M,MASS_KG,SPAWN_Z_M,inertia as piece
 ROOT=Path(__file__).resolve().parent
 def vec(a):return ' '.join(f'{float(x):.12g}' for x in np.asarray(a).ravel())
 def add(p,tag,**kw):return E.SubElement(p,tag,{k:vec(v) if isinstance(v,(tuple,list,np.ndarray)) else str(v) for k,v in kw.items()})
+
+
+def add_visual_mesh(asset, asset_dir, item):
+    name = item['name'] + '_visual'
+    path = asset_dir / item['file']
+    if not item.get('double_sided'):
+        add(asset, 'mesh', name=name, file=str(path))
+        return
+    # Classic MuJoCo culls back faces per scene. Duplicate only the winding
+    # of these visual triangles so all other meshes keep their culling behavior.
+    vertices, faces = [], []
+    for line in path.read_text().splitlines():
+        tag, _, values = line.partition(' ')
+        if tag == 'v':
+            vertices.append(values)
+        elif tag == 'f':
+            a, b, c = (int(index) - 1 for index in values.split())
+            faces.extend((f'{a} {b} {c}', f'{a} {c} {b}'))
+    add(asset, 'mesh', name=name, vertex=' '.join(vertices), face=' '.join(faces))
+
+
 def scene_xml(asset_dir,position=(1,1,0.001),pieces=((1.19,1,.18),),yaw=0):
     asset_dir=Path(asset_dir).resolve();config=json.loads((asset_dir/'simulation.json').read_text())
     m=E.Element('mujoco',model='raspbot_sim003');add(m,'compiler',angle='radian',inertiafromgeom='false',autolimits='true',usethread='false')
@@ -18,7 +39,8 @@ def scene_xml(asset_dir,position=(1,1,0.001),pieces=((1.19,1,.18),),yaw=0):
     visual=add(m,'visual');add(visual,'global',offwidth=640,offheight=480)
     default=add(m,'default');add(default,'geom',friction=(.3,.001,.0001),margin=0,gap=0,solref=(.01,1),solimp=(.95,.99,.001),condim=3)
     asset=add(m,'asset')
-    for item in config['visuals']:add(asset,'mesh',name=item['name']+'_visual',file=str(asset_dir/item['file']))
+    for item in config['visuals']:
+        add_visual_mesh(asset, asset_dir, item)
     for item in config['convex_parts']:add(asset,'mesh',name=item['name']+'_mesh',vertex=vec(item['vertices']))
     guard = config.get('guard')
     if guard is not None:
