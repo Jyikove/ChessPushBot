@@ -67,3 +67,30 @@ class DualCarTest(unittest.TestCase):
         mujoco.mj_forward(env.m,env.d)
         env.controls([{"motor_pwm":[0]*4}]*2)
         self.assertEqual(env.scoreboard()["A"]["points"],10)
+
+    def test_body_guard_blocks_side_and_rear_while_preserving_front_opening(self):
+        env = self.env
+        for suffix, car in zip(("", "_B"), env.cars, strict=True):
+            visual = env.m.geom("guard_visual"+suffix).id
+            self.assertEqual(env.m.geom_bodyid[visual], car)
+            self.assertEqual(env.m.geom_contype[visual], 0)
+        visual = env.m.geom("guard_visual").id
+        mesh = env.m.geom_dataid[visual]
+        start = env.m.mesh_vertadr[mesh]
+        vertices = env.m.mesh_vert[start:start+env.m.mesh_vertnum[mesh]]
+        world = vertices @ env.d.geom_xmat[visual].reshape(3,3).T + env.d.geom_xpos[visual]
+        body = (world-env.d.xpos[env.car]) @ env.d.xmat[env.car].reshape(3,3)
+        np.testing.assert_allclose(body.min(axis=0), [-.1125,-.0895,.0045], atol=1e-7)
+        np.testing.assert_allclose(body.max(axis=0), [.1025,.0895,.0245], atol=1e-7)
+        disk = env.m.geom("piece_00_geom").id
+        joint = env.m.jnt_qposadr[env.m.body_jntadr[env.pieces[0]]]
+        guards = [i for i in range(env.m.ngeom)
+                  if env.m.geom_bodyid[i]==env.car and env.m.geom(i).name.startswith("guard_")
+                  and env.m.geom_contype[i]]
+        for x, y, region in ((.065, .116, "left_rail"), (.065, -.116, "right_rail"),
+                             (-.141, 0., "rear_rail"), (.14, 0., None)):
+            env.d.qpos[joint:joint+3] = env.d.xpos[env.car] + [x,y,.0085]
+            mujoco.mj_forward(env.m,env.d)
+            hits = {env.m.geom(g).name for g in guards
+                    if mujoco.mj_geomDistance(env.m,env.d,g,disk,.03,None) < 0.}
+            self.assertEqual(hits, {"guard_"+region} if region else set())

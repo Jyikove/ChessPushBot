@@ -89,6 +89,7 @@ cd ChessPushBot
 | --- | --- | --- |
 | 小车 | `assets/robot/raspbot.step` | 原厂 STEP，毫米；存在原始几何导入问题，仿真网格为外形近似 |
 | 小车仿真网格 | `assets/robot/simulation.json` | OBJ 为米；配置记录装配坐标变换、推板碰撞分块及简化假设 |
+| 车底一体围栏 | `assets/robot/one_piece_guard.stl` | 215 × 179 × 20 mm，替换仿真车体的原电池仓盖。配置恢复车体安装坐标，侧裙、后挡和连接件使用独立碰撞体，名义离地 4.5 mm |
 | 场地 | `assets/field/field.obj`、`field.png`、`field.json` | 3×2 米；纹理与 OBJ 的 UV 配合使用，渲染器需显式绑定纹理 |
 | 推板 | `assets/pusher/pusher.step`、`pusher.stl` | mm；宽 290、两侧内弧直径 67（单侧圆心角 110.63°）、中弧深约 14.69、壁厚 4.35、离地 3；孔距 19、孔径 3，孔周保留 1；OBJ 为仿真车体坐标的米制网格 |
 | IMU 转接板 | `assets/imu_mount/imu_mount.step`、`imu_mount.stl` | 毫米；板厚 2、固定孔距 49×58、支座外径 6；搭配 14 mm 铜柱 |

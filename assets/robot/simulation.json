@@ -3,7 +3,7 @@
     {
       "name": "body",
       "file": "visual_body.obj",
-      "triangles": 1413
+      "triangles": 1401
     },
     {
       "name": "wheel",
@@ -3940,7 +3940,8 @@
   "omissions": [
     "M3 screw bores and diameter-7mm underside pockets filled in collision only; mounting sheet collision is 3mm thick. Tilted-piece interaction there not validated.",
     "car collision is simplified chassis+four ellipsoid supports, not manufacturer collision mesh",
-    "static CAD gimbal appearance retained as reference; added articulated pan/tilt proxy is assumed placement, not measured CAD kinematic registration"
+    "static CAD gimbal appearance retained as reference; added articulated pan/tilt proxy is assumed placement, not measured CAD kinematic registration",
+    "Guard collision uses separate rails, mounts, lower cross arms, posts and the cover skin; chamfers, pockets, diagonal braces and the guard mass increment are not modeled."
   ],
   "sources": [
     {
@@ -3959,5 +3960,205 @@
       "file": "../pusher/pusher.stl",
       "sha256": "e42c91daa31e4fcf6927462f2f025ebe3de18582356884284b2cb485db9b7be1"
     }
-  ]
+  ],
+  "guard": {
+    "file": "one_piece_guard.stl",
+    "scale_to_m": 0.001,
+    "triangles": 5984,
+    "body_translation_m": [
+      -0.1125,
+      -0.0895,
+      0.0045
+    ],
+    "rgba": [
+      0.1216,
+      0.5765,
+      0.5451,
+      1
+    ],
+    "collision_boxes": [
+      {
+        "name": "left_rail",
+        "body_center_m": [
+          -0.0035,
+          0.088,
+          0.0145
+        ],
+        "half_size_m": [
+          0.106,
+          0.0015,
+          0.01
+        ]
+      },
+      {
+        "name": "right_rail",
+        "body_center_m": [
+          -0.0035,
+          -0.088,
+          0.0145
+        ],
+        "half_size_m": [
+          0.106,
+          0.0015,
+          0.01
+        ]
+      },
+      {
+        "name": "rear_rail",
+        "body_center_m": [
+          -0.111,
+          0.0,
+          0.0145
+        ],
+        "half_size_m": [
+          0.0015,
+          0.0895,
+          0.01
+        ]
+      },
+      {
+        "name": "cover",
+        "body_center_m": [
+          -0.0115,
+          0.0,
+          0.014985724
+        ],
+        "half_size_m": [
+          0.0345,
+          0.044,
+          0.001
+        ]
+      },
+      {
+        "name": "left_rear_arm",
+        "body_center_m": [
+          -0.031,
+          0.06275,
+          0.00925
+        ],
+        "half_size_m": [
+          0.004,
+          0.02375,
+          0.00475
+        ]
+      },
+      {
+        "name": "left_front_arm",
+        "body_center_m": [
+          0.008,
+          0.06275,
+          0.00925
+        ],
+        "half_size_m": [
+          0.004,
+          0.02375,
+          0.00475
+        ]
+      },
+      {
+        "name": "right_rear_arm",
+        "body_center_m": [
+          -0.031,
+          -0.06275,
+          0.00925
+        ],
+        "half_size_m": [
+          0.004,
+          0.02375,
+          0.00475
+        ]
+      },
+      {
+        "name": "right_front_arm",
+        "body_center_m": [
+          0.008,
+          -0.06275,
+          0.00925
+        ],
+        "half_size_m": [
+          0.004,
+          0.02375,
+          0.00475
+        ]
+      },
+      {
+        "name": "left_mount",
+        "body_center_m": [
+          -0.0115,
+          0.04025,
+          0.00925
+        ],
+        "half_size_m": [
+          0.0345,
+          0.00575,
+          0.00475
+        ]
+      },
+      {
+        "name": "left_rear_post",
+        "body_center_m": [
+          -0.031,
+          0.084,
+          0.018
+        ],
+        "half_size_m": [
+          0.004,
+          0.0025,
+          0.0065
+        ]
+      },
+      {
+        "name": "left_front_post",
+        "body_center_m": [
+          0.008,
+          0.084,
+          0.018
+        ],
+        "half_size_m": [
+          0.004,
+          0.0025,
+          0.0065
+        ]
+      },
+      {
+        "name": "right_mount",
+        "body_center_m": [
+          -0.0115,
+          -0.04025,
+          0.00925
+        ],
+        "half_size_m": [
+          0.0345,
+          0.00575,
+          0.00475
+        ]
+      },
+      {
+        "name": "right_rear_post",
+        "body_center_m": [
+          -0.031,
+          -0.084,
+          0.018
+        ],
+        "half_size_m": [
+          0.004,
+          0.0025,
+          0.0065
+        ]
+      },
+      {
+        "name": "right_front_post",
+        "body_center_m": [
+          0.008,
+          -0.084,
+          0.018
+        ],
+        "half_size_m": [
+          0.004,
+          0.0025,
+          0.0065
+        ]
+      }
+    ]
+  }
 }
