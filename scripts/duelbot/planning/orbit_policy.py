@@ -27,6 +27,8 @@ STOP = {"motor_pwm": [0, 0, 0, 0]}
 
 
 class Policy(HeadingPolicy):
+    IN_PLACE_TURN_RAD_S = 2.35
+
     def __init__(self, setup):
         self.team = setup["side"]
         self.opponent = "B" if self.team == "A" else "A"
@@ -69,7 +71,8 @@ class Policy(HeadingPolicy):
 
     def _drive(self, forward, lateral, heading, yaw, rate):
         if forward == 0. and lateral == 0.:
-            return super()._drive(forward, lateral, heading, yaw, rate, turn_gain=4.1, turn_limit=2.35)
+            return super()._drive(forward, lateral, heading, yaw, rate,
+                                  turn_gain=4.1, turn_limit=self.IN_PLACE_TURN_RAD_S)
         return super()._drive(forward, lateral, heading, yaw, rate)
 
     def _lock(self, disk, now, *, side_only=False, scan_target=False, yaw=None, raid=False):

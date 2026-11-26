@@ -10,11 +10,18 @@ from .orbit import orbit_command
 from .orbit_policy import Policy as OrbitPolicy, SIDE, STOP
 
 SEARCH_ADVANCE_S = 2.
-SEARCH_TURN_RAD_S = 2.35
+SEARCH_TURN_RAD_S = 2.70
 APPROACH_ORBIT_M = .42
+ORBIT_RADIUS_M = .30
+ORBIT_TANGENT_M_S = .195
+ORBIT_TURN_RAD_S = 1.30
+OPENING_ADVANCE_S = 5.
+OPENING_LEFT_HEADING = math.pi / 2
 
 
 class Policy(OrbitPolicy):
+    IN_PLACE_TURN_RAD_S = SEARCH_TURN_RAD_S
+
     def __init__(self, setup):
         super().__init__(setup)
         self.departing_home = False
@@ -104,7 +111,10 @@ class Policy(OrbitPolicy):
         if now - self.last_seen > .26:
             self.last_motion = False
             return STOP
-        command, aligned = orbit_command(self.lock, yaw, self.push_yaw, direction=self.orbit_direction)
+        command, aligned = orbit_command(
+            self.lock, yaw, self.push_yaw, direction=self.orbit_direction,
+            reference_radius=ORBIT_RADIUS_M, tangent_limit=ORBIT_TANGENT_M_S,
+            turn_limit=ORBIT_TURN_RAD_S)
         if fresh:
             self.aligned_frames = self.aligned_frames + 1 if aligned else 0
         if self.aligned_frames >= 2:
@@ -147,13 +157,18 @@ class Policy(OrbitPolicy):
         now, yaw, rate = obs["time_s"], obs["yaw_from_start_rad"], obs["gyro_z_rad_s"]
         self.current_yaw = yaw
         if self.reset_id != obs["reset_id"]:
+            first_start = self.reset_id is None
             self.reset_id = obs["reset_id"]
             self.vision.reset()
             self.stamp = None
             self.last_accel_x = None
             self.departing_home = False
             self.still_reference, self.last_motion = None, False
-            self._start_search(now, yaw)
+            if first_start:
+                self.lock = None
+                self._enter("opening_forward", now)
+            else:
+                self._start_search(now, yaw)
         stamp = obs["image_time_s"]
         if now >= MATCH_SECONDS or stamp is None or obs["rgb"] is None or now - stamp > .35:
             self.last_motion, self.still_reference = False, None
@@ -168,6 +183,14 @@ class Policy(OrbitPolicy):
                 if self.phase.startswith("orbit") and self.lock in self.in_goals.get(self.team, ()):
                     self._start_search(now, yaw)
         impact = self._hit(obs.get("accel_x_m_s2", ()))
+        if self.phase == "opening_forward":
+            if now - self.since < OPENING_ADVANCE_S:
+                return self._drive(.22, 0., 0., yaw, rate)
+            self._enter("opening_left", now)
+        if self.phase == "opening_left":
+            if abs(wrap(OPENING_LEFT_HEADING - yaw)) > math.radians(5.) or abs(rate) > .28:
+                return self._drive(0., 0., OPENING_LEFT_HEADING, yaw, rate)
+            self._start_search(now, yaw)
         if self.phase in ("leave_home", "scan_half", "scan_full", "face_zero", "advance"):
             return self._seek_target(now, yaw, rate, fresh)
         if self.phase == "approach":

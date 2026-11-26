@@ -22,6 +22,33 @@ def disk(points, forward, team="A"):
 
 
 class OrbitPolicyTest(unittest.TestCase):
+    def test_diagram_opening_advances_then_turns_left_once_before_search(self):
+        with patch.object(orbit_policy, "OrbitVision") as vision:
+            target = disk(10, .65)
+            vision.return_value.inspect.return_value = ((), {}, {}, (), None)
+            policy = flow_policy.Policy({"side": "A", "camera": {}, "random_seed": 230})
+            rgb = np.zeros((480, 640, 3), np.uint8)
+
+            def act(time, yaw=0., rate=0., reset=0):
+                return policy.act(dict(time_s=time, image_time_s=time, rgb=rgb, reset_id=reset,
+                                       yaw_from_start_rad=yaw, gyro_z_rad_s=rate))["motor_pwm"]
+
+            first = act(0.)
+            self.assertTrue(all(value > 0 for value in first))
+            self.assertEqual(act(4.9), first)
+            turn = act(5.)
+            self.assertEqual(policy.phase, "opening_left")
+            self.assertEqual(turn, flow_policy.motor_action((0., 0.), 2.70)["motor_pwm"])
+            vision.return_value.inspect.return_value = ((target,), {}, {}, (), None)
+            act(5.5, math.pi / 2, .5)
+            self.assertEqual(policy.phase, "opening_left")
+            self.assertIsNone(policy.lock)
+            act(5.6, math.pi / 2)
+            self.assertEqual(policy.phase, "approach")
+            self.assertIs(policy.lock, target)
+            act(10., reset=1)
+            self.assertEqual(policy.phase, "approach")
+
     def test_learned_home_exclusion_needs_two_views_and_own_team(self):
         vision = HomeZoneVision.__new__(HomeZoneVision)
         vision.floor_x = np.arange(.20, 1.46, .015)
