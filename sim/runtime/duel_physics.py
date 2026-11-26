@@ -58,13 +58,15 @@ class DuelPhysics(Physics):
                     accel_x_m_s2=self.accel_windows[slot].copy(),
                     encoder_m=self.encoder[slot].tolist(),camera_png=image)
 
-    def controls(self, actions):
+    def controls(self, actions, *, after_substep=None):
         validated = np.asarray([validate_action(a) for a in actions],dtype=float)
         self.pending.append((self.steps+6,validated))
         for window in self.accel_windows:
             window.clear()
-        for _ in range(CONTROL_STEPS):
+        for substep in range(CONTROL_STEPS):
             self._step()
+            if after_substep is not None and substep + 1 < CONTROL_STEPS:
+                after_substep()
         if self.lock_steps >= 3*HZ and self.time < 120.:
             self._reset_cars()
 

@@ -9,6 +9,7 @@ from field_spec import GOALS, GOAL_A_Y0, GOAL_A_Y1, GOAL_A_X1, center
 from camera import Camera, prepare,postprocess
 from core import wrap,WHEEL
 from piece_spec import HALF_HEIGHT_M, RADIUS_M, SPAWN_Z_M
+from video_settings import VIDEO_FPS
 def make_board(seed):
  return dict(seed=seed,start=list(center("start_A")),points=sample_central_layout(seed).tolist())
 board=make_board(int(os.environ.get('BOARD_SEED','77')))
@@ -281,7 +282,7 @@ def main():
  ref.update=audited
  with tempfile.TemporaryDirectory() as tmp:
   exe=Path(tmp)/('solver.exe' if os.name=='nt' else 'solver');subprocess.run(['c++','-O3','-std=c++17','balance_solver.cpp','-o',exe],cwd=sim,check=True)
-  with subprocess.Popen([exe,'delivery'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as solver,subprocess.Popen(['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pix_fmt','bgr24','-s','1280x900','-r','5','-i','-','-c:v','libx264','-preset','veryfast','-crf','20','-pix_fmt','yuv420p','-movflags','+faststart',str(vid)],stdin=subprocess.PIPE) as enc:
+  with subprocess.Popen([exe,'delivery'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as solver,subprocess.Popen(['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pix_fmt','bgr24','-s','1280x900','-r','5','-i','-','-vf',f'fps={VIDEO_FPS}','-c:v','libx264','-preset','veryfast','-crf','20','-pix_fmt','yuv420p','-movflags','+faststart',str(vid)],stdin=subprocess.PIPE) as enc:
    b=Brain(solver)
    try:
     if live:

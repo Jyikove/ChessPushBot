@@ -23,6 +23,7 @@ from duel_physics import CAMERA_STEPS, CONTROL_STEPS, HZ, HEADINGS, STARTS, Duel
 from field_spec import FIELD_DEPTH_M, FIELD_WIDTH_M, bounds
 from room_appearance import PRESETS
 from shape_runtime import Detector,postprocess,prepare
+from video_settings import VIDEO_FPS
 
 
 class Worker:
@@ -217,15 +218,28 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                     faults[side]=dict(time_s=env.time,error=str(error))
             encoder=None
             detector=None
+            video_frames=0
+            video_step=HZ//VIDEO_FPS
+            assert HZ%VIDEO_FPS==0
             if args.video:
                 detector=Detector(SIM/"resources/detector",(416,320),threads=1)
                 telemetry_trace=stack.enter_context((directory/"video_telemetry.jsonl").open("w"))
                 videos.mkdir(parents=True,exist_ok=True)
                 encoder=stack.enter_context(subprocess.Popen([
-                    "ffmpeg","-loglevel","error","-f","rawvideo","-pix_fmt","bgr24","-s","960x750","-r","5",
+                    "ffmpeg","-loglevel","error","-f","rawvideo","-pix_fmt","bgr24","-s","960x750","-r",str(VIDEO_FPS),
                     "-i","-","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p",
+                    "-movflags","+faststart",
                     str(videos/f"{name}.mp4")],stdin=subprocess.PIPE))
                 stack.callback(encoder.stdin.close)
+
+            def record_video():
+                nonlocal video_frames
+                if env.steps%video_step==0:
+                    frame=panel(video_images,env.render(True),env.time,video_points,
+                                env,[p.stem for p in policies],strategy_ids,telemetry)
+                    encoder.stdin.write(frame.tobytes())
+                    video_frames+=1
+
             for tick in range(120*HZ//CONTROL_STEPS):
                 record_motion()
                 fresh=env.steps%CAMERA_STEPS==0
@@ -256,6 +270,7 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                     score_trace.write(json.dumps(dict(t=env.time,score={s:points[s]["points"] for s in "AB"},
                                                       pieces={s:[p["instance_id"] for p in points[s]["pieces"]] for s in "AB"}))+"\n")
                     if encoder:
+                        video_images,video_points=images,points
                         telemetry={}
                         for slot,(side,image,state) in enumerate(zip("AB",images,states,strict=True)):
                             mat,transform=prepare(image[:,:,::-1],(416,320))
@@ -266,12 +281,14 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                             if overlays[slot] is not None:
                                 telemetry[side]["overlay"]=overlays[slot]
                         telemetry_trace.write(json.dumps(dict(t=env.time,**telemetry))+"\n")
-                        encoder.stdin.write(panel(images,env.render(True),env.time,points,env,
-                                                  [p.stem for p in policies],strategy_ids,telemetry).tobytes())
-                env.controls(actions)
+                if encoder:
+                    record_video()
+                env.controls(actions,after_substep=record_video if encoder else None)
                 if (tick+1)%300==0:
                     print(name,f"{env.time:.0f}s",flush=True)
             assert env.time==120.
+            if encoder:
+                assert video_frames==120*VIDEO_FPS
             record_motion()
             at_horn=env.scoreboard()
             settle_seconds,settled=env.settle()
