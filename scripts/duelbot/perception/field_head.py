@@ -67,3 +67,28 @@ class FrozenYoloField(nn.Module):
 
         regions, seam = self.field_head(*features)
         return detections, regions, seam
+
+
+class ContextFieldHead(FieldHead):
+    """Wider field head with dilated spatial context and identical output format."""
+
+    def __init__(self):
+        nn.Module.__init__(self)
+        self.detail = nn.Sequential(nn.Conv2d(128, 32, 1), nn.GroupNorm(8, 32), nn.SiLU())
+        self.context = nn.Sequential(nn.Conv2d(128, 32, 1), nn.GroupNorm(8, 32), nn.SiLU())
+        self.fusion = nn.Sequential(
+            self.separable(64, 48, 1),
+            self.separable(48, 48, 2),
+            self.separable(48, 48, 4),
+        )
+        self.logits = nn.Conv2d(48, len(FIELD_CLASSES) + 1, 1)
+
+    @staticmethod
+    def separable(channels_in, channels_out, dilation):
+        return nn.Sequential(
+            nn.Conv2d(channels_in, channels_in, 3, padding=dilation,
+                      dilation=dilation, groups=channels_in),
+            nn.Conv2d(channels_in, channels_out, 1),
+            nn.GroupNorm(8, channels_out),
+            nn.SiLU(),
+        )
