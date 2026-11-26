@@ -53,7 +53,7 @@ class FrozenFieldWithRefiner(FrozenYoloField):
         self.field_head.eval()
         return self
 
-    def forward(self, image):
+    def shared_features(self, image):
         features = []
 
         def capture(_, _inputs, output):
@@ -66,7 +66,11 @@ class FrozenFieldWithRefiner(FrozenYoloField):
             with torch.no_grad():
                 detections = self.detector(image)
                 coarse, seam = self.field_head(*features[1:])
-        logits, contour = self.central_refiner(features[0], coarse, F.avg_pool2d(image, 4))
+        return detections, coarse, seam, features[0], F.avg_pool2d(image, 4)
+
+    def forward(self, image):
+        detections, coarse, seam, detail, color = self.shared_features(image)
+        logits, contour = self.central_refiner(detail, coarse, color)
         return detections, coarse, seam, logits, contour
 
 

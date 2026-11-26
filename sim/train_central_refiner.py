@@ -34,12 +34,12 @@ def pack(mask):
 
 
 @torch.no_grad()
-def cache(model, root, rows, device, label):
+def cache(model, root, rows, device, label, *, pack_mask=pack, mask_channels=3):
     n=len(rows)
     detail=torch.empty((n,64,HEIGHT,WIDTH),dtype=torch.float16)
     prior=torch.empty((n,len(FIELD_CLASSES),40,52),dtype=torch.float16)
     color=torch.empty((n,3,HEIGHT,WIDTH),dtype=torch.float16)
-    masks=torch.empty((n,3,HEIGHT,WIDTH),dtype=torch.float16)
+    masks=torch.empty((n,mask_channels,HEIGHT,WIDTH),dtype=torch.float16)
     layers=model.detector.model[:max(model.FEATURE_LAYERS)+1]
     if any(layer.f!=-1 for layer in layers):
         raise ValueError("YOLO feature prefix is no longer sequential")
@@ -59,7 +59,7 @@ def cache(model, root, rows, device, label):
         color[begin:end].copy_(F.avg_pool2d(images,4).to(device="cpu",dtype=torch.float16))
         for i,row in enumerate(rows[begin:end],begin):
             mask=base.read_image(root/row["regions"],grayscale=True)
-            masks[i].copy_(torch.from_numpy(pack(mask)))
+            masks[i].copy_(torch.from_numpy(pack_mask(mask)))
         if end%384==0 or end==n:
             print("cache",label,end,n,flush=True)
     return detail,prior,color,masks
