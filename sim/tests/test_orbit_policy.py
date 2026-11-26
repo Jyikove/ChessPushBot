@@ -21,6 +21,25 @@ def disk(points, forward, team="A"):
 
 
 class OrbitPolicyTest(unittest.TestCase):
+    def test_diagram_leaves_home_before_lock_and_excludes_home_goal_disks(self):
+        with patch.object(orbit_policy, "OrbitVision"):
+            instance = flow_policy.Policy({"side": "A", "camera": {}, "random_seed": 230})
+            own_goal = disk(10, .48)
+            playable = disk(5, .65)
+            instance.disks = (own_goal, playable)
+            instance.in_goals = {"A": (own_goal,)}
+            instance._start_search(5., math.pi, leaving_home=True)
+            direction = instance.search_direction
+            instance._search(5.2, math.pi + direction * 1.5, 0., playable)
+            self.assertEqual(instance.phase, "leave_home")
+            self.assertIsNone(instance.lock)
+            self.assertIsNone(instance._candidate(math.pi))
+            outbound = math.pi + direction * 1.65
+            self.assertIs(instance._candidate(outbound), playable)
+            instance._search(5.4, outbound, 0., instance._candidate(outbound))
+            self.assertEqual(instance.phase, "approach")
+            self.assertIs(instance.lock, playable)
+
     def test_diagram_half_scan_and_forward_search_edging(self):
         with patch.object(orbit_policy, "OrbitVision"):
             instance = flow_policy.Policy({"side": "A", "camera": {}, "random_seed": 230})

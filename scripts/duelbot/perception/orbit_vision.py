@@ -73,9 +73,14 @@ class OrbitVision(Vision):
             return float(forward)
         return None
 
-    def inspect(self, image, team, *, debug=False, wide_detection=False):
+    def inspect(self, image, team, *, debug=False, wide_detection=False, fill_own_goal=False):
         disks = self._disks(image, debug=debug, wide_detection=wide_detection)
         goals, masks = self._goals(image)
+        if fill_own_goal and team in goals:
+            visible = masks[team].astype(np.uint8)
+            hull = cv2.convexHull(cv2.findNonZero(visible))
+            cv2.fillConvexPoly(visible, hull, 1)
+            masks[team] = visible.astype(bool)
         floor = cv2.remap(image, self.floor_uv, None, cv2.INTER_LINEAR).astype(np.float32)
         red, green, blue = np.moveaxis(floor, -1, 0)
         total = np.maximum(floor.sum(axis=-1), 1.)

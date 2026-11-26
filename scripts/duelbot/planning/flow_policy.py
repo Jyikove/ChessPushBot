@@ -15,21 +15,31 @@ APPROACH_ORBIT_M = .42
 
 
 class Policy(OrbitPolicy):
-    def _start_search(self, now, yaw, *, full=False):
+    def __init__(self, setup):
+        super().__init__(setup)
+        self.departing_home = False
+
+    def _start_search(self, now, yaw, *, full=False, leaving_home=False):
         self.lock = None
         self.scan_lock = False
         self.search_direction = self.rng.choice((-1, 1))
         self.search_yaw = yaw
         self.swept = 0.
-        self._enter("scan_full" if full else "scan_half", now)
+        if leaving_home:
+            self.departing_home = True
+            self._enter("leave_home", now)
+        else:
+            self._enter("scan_full" if full else "scan_half", now)
 
-    def _candidate(self):
+    def _candidate(self, yaw):
         own_goal = self.in_goals.get(self.team, ())
-        own = opening_target(self.disks, self.team, own_goal)
+        candidates = [d for d in self.disks if d not in own_goal and d.forward >= .22
+                      and (not self.departing_home
+                           or math.cos(yaw + math.atan2(d.lateral, d.forward)) >= 0.)]
+        own = opening_target(candidates, self.team)
         if own is not None and own.points in (10, 5):
             return own
-        return max((d for d in self.disks if d not in own_goal and d.forward >= .22),
-                   default=None, key=lambda d: d.forward)
+        return max(candidates, default=None, key=lambda d: d.forward)
 
     def _approach(self, now, yaw, rate, candidate):
         if candidate is not None:
@@ -43,17 +53,24 @@ class Policy(OrbitPolicy):
         if math.hypot(disk.forward, disk.lateral) <= APPROACH_ORBIT_M and abs(bearing) < .18:
             side = disk in self.in_goals.get(self.opponent, ())
             self._lock(disk, now, side_only=side, scan_target=True, yaw=yaw)
+            self.departing_home = False
             self.reversed_orbit = False
             return self._place(now, yaw, rate, False, False)
         return self._drive(.20 if abs(bearing) < .27 else 0., 0., wrap(yaw + bearing), yaw, rate)
 
     def _search(self, now, yaw, rate, candidate):
+        if self.phase in ("leave_home", "scan_half", "scan_full"):
+            self.swept += self.search_direction * wrap(yaw - self.search_yaw)
+            self.search_yaw = yaw
+        if self.phase == "leave_home":
+            if self.swept < math.pi / 2:
+                self.last_motion = True
+                return motor_action((0., 0.), self.search_direction * SEARCH_TURN_RAD_S)
+            self._enter("scan_half", now)
         if candidate is not None:
             self._enter("approach", now)
             return self._approach(now, yaw, rate, candidate)
         if self.phase in ("scan_half", "scan_full"):
-            self.swept += self.search_direction * wrap(yaw - self.search_yaw)
-            self.search_yaw = yaw
             limit = math.pi if self.phase == "scan_half" else math.tau
             if self.swept < limit:
                 self.last_motion = True
@@ -111,10 +128,12 @@ class Policy(OrbitPolicy):
         self._start_search(now, self.current_yaw)
 
     def _seek_target(self, now, yaw, rate, fresh):
-        return self._search(now, yaw, rate, self._candidate() if fresh else None)
+        return self._search(now, yaw, rate, self._candidate(yaw) if fresh else None)
 
     def video_overlay(self):
         overlay = super().video_overlay()
+        if self.stamp is not None:
+            overlay["home_goal_excluded"] = len(self.in_goals.get(self.team, ()))
         if self.phase in ("approach", "side_retreat") and self.lock is not None and self.stamp - self.last_seen <= .26:
             overlay["target"] = dict(pixel=self.lock.pixel, points=self.target_points)
         if self.phase == "orbit_home" and self.reversed_orbit:
@@ -129,6 +148,7 @@ class Policy(OrbitPolicy):
             self.vision.reset()
             self.stamp = None
             self.last_accel_x = None
+            self.departing_home = False
             self.still_reference, self.last_motion = None, False
             self._start_search(now, yaw)
         stamp = obs["image_time_s"]
@@ -139,14 +159,16 @@ class Policy(OrbitPolicy):
         if fresh:
             self.stamp = stamp
             self.disks, self.goals, self.in_goals, _, self.wall = self.vision.inspect(
-                obs["rgb"], self.team, debug=self.video_debug, wide_detection=True)
+                obs["rgb"], self.team, debug=self.video_debug, wide_detection=True, fill_own_goal=True)
             if self.phase in ("orbit_home", "orbit_side", "side_push", "deep_push"):
                 self._reassociate(now, yaw)
+                if self.phase.startswith("orbit") and self.lock in self.in_goals.get(self.team, ()):
+                    self._start_search(now, yaw)
         impact = self._hit(obs.get("accel_x_m_s2", ()))
-        if self.phase in ("scan_half", "scan_full", "face_zero", "advance"):
-            return self._search(now, yaw, rate, self._candidate() if fresh else None)
+        if self.phase in ("leave_home", "scan_half", "scan_full", "face_zero", "advance"):
+            return self._seek_target(now, yaw, rate, fresh)
         if self.phase == "approach":
-            return self._approach(now, yaw, rate, self._candidate() if fresh else None)
+            return self._approach(now, yaw, rate, self._candidate(yaw) if fresh else None)
         if self.phase.startswith("orbit"):
             near_wall = self.wall is not None and self.wall < .28
             stalled = fresh and self._stalled(now, yaw, obs["rgb"])
@@ -174,6 +196,6 @@ class Policy(OrbitPolicy):
         if self.phase == "retreat":
             if now - self.since < 1.4:
                 return self._drive(-.20, 0., HOME, yaw, rate)
-            self._start_search(now, yaw)
-            return self._search(now, yaw, rate, self._candidate() if fresh else None)
+            self._start_search(now, yaw, leaving_home=True)
+            return self._search(now, yaw, rate, None)
         raise RuntimeError(f"Unknown diagram phase {self.phase}")
