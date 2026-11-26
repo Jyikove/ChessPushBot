@@ -23,26 +23,22 @@ def disk(points, forward, team="A"):
 
 
 class OrbitPolicyTest(unittest.TestCase):
-    def test_zone_fit_uses_both_a_field_edge_and_a_lateral_goal_edge(self):
+    def test_zone_fit_allows_nonparallel_edges_and_requires_entry_evidence(self):
         x, y = np.arange(.20,1.46,.015), np.arange(-.75,.76,.015)
         forward, lateral = np.meshgrid(x,y)
         valid = np.ones_like(forward,dtype=bool)
         fitter = ZoneQuads(x,y,valid)
         mask = np.ones_like(forward,dtype=np.uint8)
-        end = (forward>=.56)&(forward<=.96)
-        mask[end] = 4
-        mask[end & (abs(lateral-.08)<=.30)] = 2
-        # An occluding object breaks both the front edge and an interior area.
-        mask[(abs(lateral-.08)<.06)&(abs(forward-.56)<.08)] = 0
+        trapezoid = np.array(((.56,-.23),(.62,.39),(.94,.28),(1.00,-.16)))
+        mask[(forward>=.58)&(forward<=.96)&((lateral<-.16)|(lateral>.32))] = 4
+        mask[fitter.raster(trapezoid)] = 2
         fit = fitter.fit(mask,2,4,math.pi,True)
-        self.assertIsNotNone(fit.goal())
-        np.testing.assert_allclose(fit.goal()[:2].mean(axis=0),[.56,.08],atol=.015)
-        self.assertEqual(len(fit.strips()),2)
-        mask[mask==2] = 4
-        partial = fitter.fit(mask,2,4,math.pi,True)
-        self.assertIsNotNone(partial)
-        self.assertIsNone(partial.goal())
-        self.assertEqual(partial.strips(),())
+        self.assertEqual(len(fit.goal),4)
+        for point in trapezoid:
+            self.assertLess(np.min(np.linalg.norm(fit.goal-point,axis=1)),.025)
+        np.testing.assert_allclose(fit.entry.mean(axis=0),[.59,.08],atol=.025)
+        mask[mask==1] = 0
+        self.assertIsNone(fitter.fit(mask,2,4,math.pi,True).entry)
 
     def test_diagram_opening_advances_then_turns_left_once_before_search(self):
         with patch.object(orbit_policy, "OrbitVision") as vision:

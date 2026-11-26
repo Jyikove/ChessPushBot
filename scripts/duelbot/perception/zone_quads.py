@@ -1,40 +1,16 @@
-"""Fit field-end rectangles from ground labels and relative IMU heading."""
+"""Fit free quadrilaterals to the visible ground labels."""
 from dataclasses import dataclass
 
 import cv2
 import numpy as np
 
-DEPTH_M = .40
-GOAL_HALF_WIDTH_M = .30
-STRIP_HALF_WIDTH_M = 1.
-
 
 @dataclass(frozen=True)
 class ZoneFit:
-    basis: np.ndarray
-    front: float
-    anchor_span: tuple[float, float]
-    center: float | None
-    goal_mask: np.ndarray | None
-
-    def body(self, points):
-        return np.asarray(points) @ self.basis.T
-
-    def rectangle(self, left, right):
-        return self.body(((self.front, left), (self.front, right),
-                          (self.front-DEPTH_M, right), (self.front-DEPTH_M, left)))
-
-    def goal(self):
-        if self.center is None:
-            return None
-        return self.rectangle(self.center-GOAL_HALF_WIDTH_M, self.center+GOAL_HALF_WIDTH_M)
-
-    def strips(self):
-        if self.center is None:
-            return ()
-        v = self.center
-        return (self.rectangle(v-STRIP_HALF_WIDTH_M, v-GOAL_HALF_WIDTH_M),
-                self.rectangle(v+GOAL_HALF_WIDTH_M, v+STRIP_HALF_WIDTH_M))
+    goal: np.ndarray | None
+    strips: tuple[np.ndarray, ...]
+    front_line: np.ndarray | None
+    entry: np.ndarray | None
 
 
 class ZoneQuads:
@@ -43,94 +19,133 @@ class ZoneQuads:
         self.y = floor_y
         self.xy = np.stack(np.meshgrid(floor_x, floor_y), axis=-1)
         self.valid = valid
+        self.spacing = self.xy[1,1]-self.xy[0,0]
+        self.visible_corner = cv2.erode(valid.astype(np.uint8),np.ones((5,5),np.uint8),
+                                        borderType=cv2.BORDER_CONSTANT,borderValue=0)
 
     def _transitions(self, first, second, axis):
-        points, advance = [], []
-        for dim, (a, b, delta) in enumerate((
-            ((slice(None), slice(None, -1)), (slice(None), slice(1, None)), self.x[1]-self.x[0]),
-            ((slice(None, -1), slice(None)), (slice(1, None), slice(None)), self.y[1]-self.y[0]),
+        points = []
+        for dim, (a, b) in enumerate((
+            ((slice(None), slice(None, -1)), (slice(None), slice(1, None))),
+            ((slice(None, -1), slice(None)), (slice(1, None), slice(None))),
         )):
+            if abs(axis[dim]) < .35:
+                continue
             forward = first[a] & second[b]
             backward = second[a] & first[b]
-            if abs(axis[dim]) < .35:
-                points.append(np.empty((0, 2)))
-                advance.append(np.empty(0))
-                continue
-            selected = forward | backward
+            selected = forward if axis[dim]>0 else backward
             points.append((self.xy[a][selected]+self.xy[b][selected])*.5)
-            advance.append(np.where(forward[selected], 1., -1.)*axis[dim]*delta)
-        return np.concatenate(points), np.concatenate(advance)
+        return np.concatenate(points)
+
+    def raster(self, points):
+        grid = (points-self.xy[0,0])/self.spacing
+        mask = np.zeros(self.valid.shape,np.uint8)
+        cv2.fillPoly(mask,[np.rint(grid).astype(np.int32)],1)
+        return (mask!=0)&self.valid
+
+    def _quads(self, selected, visible, limit):
+        connected = cv2.morphologyEx(selected.astype(np.uint8),cv2.MORPH_CLOSE,np.ones((3,3),np.uint8))
+        connected &= self.valid
+        contours,_ = cv2.findContours(connected,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
+        contours = sorted(contours,key=cv2.contourArea,reverse=True)
+        result = []
+        for contour in contours[:limit]:
+            if cv2.contourArea(contour)<35:
+                continue
+            region = np.zeros(connected.shape,np.uint8)
+            cv2.drawContours(region,[contour],0,1,cv2.FILLED)
+            sample = selected & (region!=0)
+            best = None
+            evaluated = set()
+            for outline in (contour,cv2.convexHull(contour)):
+                length = cv2.arcLength(outline,True)
+                for ratio in (.012,.018,.025,.033,.043,.056,.071):
+                    corners = cv2.approxPolyDP(outline,length*ratio,True).reshape(-1,2)
+                    if len(corners)!=4:
+                        continue
+                    key = tuple(sorted(map(tuple,corners)))
+                    if key in evaluated:
+                        continue
+                    evaluated.add(key)
+                    quad = self.xy[corners[:,1],corners[:,0]]
+                    if np.min(np.linalg.norm(quad-np.roll(quad,1,axis=0),axis=1))<.05:
+                        continue
+                    fitted = self.raster(quad)
+                    union = (sample|fitted)&visible
+                    score = np.count_nonzero(sample&fitted)/max(1,np.count_nonzero(union))
+                    if best is None or score>best[0]:
+                        best = (score,quad)
+            if best is not None and best[0]>=.65:
+                result.append(best[1])
+        return result
 
     @staticmethod
-    def _line(votes, along, min_span):
-        if len(votes) < 7:
+    def _front_line(points, inward):
+        if len(points)<7:
             return None
-        # Vote only for a narrow metric band. Isolated islands should not
-        # determine the line if they disagree with the longer boundary.
-        offsets = np.round(votes/.015)*.015
+        across = np.array((-inward[1],inward[0]))
+        u,v = points@inward,points@across
         best = None
-        for offset in np.unique(offsets):
-            keep = abs(votes-offset)<=.032
+        for offset in np.unique(np.round(u/.015)*.015):
+            keep = abs(u-offset)<=.032
             if keep.sum()<7:
                 continue
-            low, high = np.quantile(along[keep], (.05,.95))
-            if high-low < min_span:
+            a,b = np.quantile(v[keep],(.05,.95))
+            score = (int(keep.sum()),b-a)
+            if b-a>=.14 and (best is None or score>best[0]):
+                best = (score,np.outer((a,b),across)+np.median(u[keep])*inward)
+        return None if best is None else best[1]
+
+    def _entry(self, quad, evidence, shoulders, inward):
+        best = None
+        if len(evidence)<8 or not len(shoulders):
+            return None
+        for a,b in zip(quad,np.roll(quad,-1,axis=0),strict=True):
+            delta = b-a
+            length = np.linalg.norm(delta)
+            if (length<.25 or abs(delta@inward)>.36*length
+                    or ((a+b)*.5-quad.mean(axis=0))@inward<.035):
                 continue
-            score = (keep.sum(),high-low)
-            if best is None or score>best[0]:
-                best = (score,float(np.median(votes[keep])),(float(low),float(high)))
-        return None if best is None else best[1:]
+            along = (evidence-a)@delta/(length*length)
+            distance = np.linalg.norm(evidence-a-along[:,None]*delta,axis=1)
+            support = along[(distance<.04)&(along>=-.05)&(along<=1.05)]
+            ends = np.stack((a,b))
+            endpoints = np.rint((ends-self.xy[0,0])/self.spacing).astype(int)
+            # A strong goal/floor edge alone may end where a piece hides the
+            # goal. Check both corners against independent goal/strip edges.
+            nearby = np.min(np.linalg.norm(ends[:,None]-shoulders,axis=2),axis=1)
+            if (len(support)>=8 and np.ptp(support)>=.65 and
+                    support.min()<=.22 and support.max()>=.78 and
+                    np.max(nearby)<=.085 and
+                    all(self.visible_corner[y,x] for x,y in endpoints)):
+                score = len(support)
+                if best is None or score>best[0]:
+                    best = (score,np.stack((a,b)))
+        return None if best is None else best[1]
 
     def fit(self, labels, goal_label, strip_label, relative_yaw, own_end):
-        c, s = np.cos(relative_yaw), np.sin(relative_yaw)
-        sign = 1. if own_end else -1.
-        basis = np.array(((sign*c, s),(-sign*s, c)))
+        inward = np.array((np.cos(relative_yaw),-np.sin(relative_yaw)))*(1 if own_end else -1)
         goal = (labels==goal_label)&self.valid
         strip = (labels==strip_label)&self.valid
-        field = np.isin(labels,(1,6))&self.valid
-        end = goal | strip
+        floor = np.isin(labels,(1,6))&self.valid
+        end = goal|strip
         if end.sum()<35:
             return None
-        front_points, direction = self._transitions(end,field,basis[:,0])
-        front_uv = front_points[direction>0]@basis
-        front = self._line(front_uv[:,0],front_uv[:,1],.14)
-        if front is None:
-            return None
-        u, supported = front
-        partial = ZoneFit(basis,u,supported,None,None)
-        side_points, direction = self._transitions(goal,strip,basis[:,1])
-        side_uv = side_points@basis
-        reliable = (side_uv[:,0]>=u-DEPTH_M-.02)&(side_uv[:,0]<=u+.018)
-        votes = side_uv[reliable,1]-np.sign(direction[reliable])*GOAL_HALF_WIDTH_M
-        side_sign = direction[reliable]>0
-        sides = (side_sign,~side_sign)
-        lateral = [line for select in sides if (line := self._line(
-            votes[select],side_uv[reliable,0][select],.075)) is not None]
-        if not lateral or goal.sum()<35:
-            return partial
-        centers = [line[0] for line in lateral]
-        if np.ptp(centers)>.065:
-            return partial
-        v = float(np.mean(centers))
-        face_points, direction = self._transitions(goal,field,basis[:,0])
-        face_uv = face_points[direction>0]@basis
-        match = (abs(face_uv[:,0]-u)<.044)&(abs(face_uv[:,1]-v)<.33)
-        support = face_uv[match,1]
-        if len(lateral)==1 and (len(support)<12 or np.ptp(support)<.34
-                               or abs(np.median(support)-v)>.13):
-            return partial
-        uv = self.xy@basis
-        rectangle = ((uv[...,0]>=u-DEPTH_M)&(uv[...,0]<=u)
-                     &(abs(uv[...,1]-v)<=GOAL_HALF_WIDTH_M)&self.valid)
-        overlap = np.count_nonzero(rectangle&goal)
-        expected = np.count_nonzero(rectangle&(field|end))
-        if (overlap/max(1,np.count_nonzero(rectangle|goal)) < .43
-                or overlap/max(1,expected)<.62 or overlap/goal.sum()<.55):
-            return partial
-        return ZoneFit(basis,u,supported,v,rectangle)
+        visible = floor|end
+        goals = self._quads(goal,visible,1)
+        strips = tuple(self._quads(strip,visible,2))
+        front = self._front_line(self._transitions(end,floor,inward),inward)
+        if not goals:
+            return ZoneFit(None,strips,front,None)
+        quad = goals[0]
+        across = np.array((-inward[1],inward[0]))
+        shoulders = np.concatenate((self._transitions(goal,strip,across),
+                                    self._transitions(goal,strip,-across)))
+        entry = self._entry(quad,self._transitions(goal,floor,inward),shoulders,inward)
+        return ZoneFit(quad,strips,front,entry)
 
     def project_edges(self, points, camera, *, closed=True):
-        """Clip the known ground edges to the grid and image, then project."""
+        """Clip the visible ground edges before projecting them."""
         points = np.asarray(points)
         following = np.roll(points,-1,axis=0) if closed else points[1:]
         rect = (round(1000*self.x[0]),round(1000*self.y[0]),

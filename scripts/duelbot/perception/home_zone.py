@@ -7,7 +7,7 @@ import numpy as np
 
 from shape_runtime import prepare
 from .orbit_vision import OrbitVision
-from .zone_quads import GOAL_HALF_WIDTH_M, ZoneQuads
+from .zone_quads import ZoneQuads
 
 SIZE = (104, 80)
 GOAL_LABEL = {"A": 2, "B": 3}
@@ -133,39 +133,36 @@ class HomeZoneVision(OrbitVision):
         _, components, stats, _ = cv2.connectedComponentsWithStats(visible)
         if len(stats) > 1:
             visible = (components == 1+int(stats[1:, cv2.CC_STAT_AREA].argmax())).astype(np.uint8)
-        opposite = "B" if team == "A" else "A"
-        own = self.quads.fit(projection, GOAL_LABEL[team], START_LABEL[team], self.heading, True)
-        away = (self.quads.fit(projection, GOAL_LABEL[opposite], START_LABEL[opposite], self.heading, False)
-                if debug else None)
-        goal = own.goal() if own is not None else None
-        membership = visible & own.goal_mask if goal is not None else visible
-        self._update_memberships(baseline[0], membership, team)
+        # A clipped display quadrilateral cannot replace the segmentation
+        # used for excluding pieces. Keep the original mask for membership.
+        self._update_memberships(baseline[0], visible, team)
         approach_ground = self.valid & np.isin(projection, (1, START_LABEL[team]))
         self.entry, self.entry_line = self._entrance(visible.astype(bool), approach_ground)
-        if goal is not None:
-            lo, hi = own.anchor_span
-            # Require the front boundary evidence to overlap the actual goal
-            # entrance. A stripe elsewhere on the same edge is insufficient.
-            overlap = min(hi, own.center+GOAL_HALF_WIDTH_M)-max(lo, own.center-GOAL_HALF_WIDTH_M)
-            entry_edges = self.quads.project_edges(goal[:2], self, closed=False)
-            if overlap >= .16 and entry_edges:
-                self.entry = tuple(own.body((own.front, own.center)).tolist())
-                self.entry_line = [entry_edges[0][0], entry_edges[-1][-1]]
         if debug:
+            opposite = "B" if team == "A" else "A"
+            own = self.quads.fit(projection, GOAL_LABEL[team], START_LABEL[team], self.heading, True)
+            away = self.quads.fit(projection, GOAL_LABEL[opposite], START_LABEL[opposite], self.heading, False)
+            goal = own.goal if own is not None else None
             self.paint_lines = {"goal": [], "start": [], "away_goal": []}
-            if goal is not None:
-                self.paint_lines["goal"] = self.quads.project_edges(goal, self)
-                self.paint_lines["start"] = [edge for strip in own.strips()
+            if own is not None:
+                if goal is not None:
+                    self.paint_lines["goal"] = self.quads.project_edges(goal, self)
+                self.paint_lines["start"] = [edge for strip in own.strips
                                              for edge in self.quads.project_edges(strip, self)]
-            elif own is not None:
-                # The observed front edge is useful even when both corners
-                # of the starting strip are outside the image.
-                a,b = own.anchor_span
-                self.paint_lines["start"] = self.quads.project_edges(
-                    own.body(((own.front,a),(own.front,b))), self, closed=False)
-            if away is not None and away.goal() is not None:
-                self.paint_lines["away_goal"] = self.quads.project_edges(away.goal(), self)
+                if not own.strips and own.front_line is not None:
+                    self.paint_lines["start"] = self.quads.project_edges(own.front_line, self, closed=False)
+            if away is not None and away.goal is not None:
+                self.paint_lines["away_goal"] = self.quads.project_edges(away.goal, self)
             self.paint_lines["goal_quad"] = None if goal is None else goal.tolist()
+            if own is not None and own.entry is not None:
+                candidate = own.entry.mean(axis=0)
+                self.paint_lines["quad_entry_candidate_m"] = candidate.tolist()
+                # Keep the control point from the independently observed
+                # entrance. Its display line can snap to a confirmed quad edge.
+                if self.entry is not None and np.linalg.norm(candidate-self.entry)<=.04:
+                    edges = self.quads.project_edges(own.entry, self, closed=False)
+                    if edges:
+                        self.entry_line = [edges[0][0], edges[-1][-1]]
             if self.entry_line is not None:
                 self.paint_lines["entry_line"] = self.entry_line
                 self.paint_lines["entry_body_m"] = self.entry
