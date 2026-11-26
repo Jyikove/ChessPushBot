@@ -127,11 +127,17 @@ def panel(images,overview,t,points,env,labels,strategy_ids,telemetry):
                         (80,235,140),1,cv2.LINE_AA)
         overlay=status.get("overlay",{})
         offset=np.array([480*slot,0])
-        for name,mark in (("goal",(75,200,255)),("start",(245,184,66))):
+        for name,mark in (("goal",(75,200,255)),("start",(245,184,66)),
+                          ("away_goal",(220,125,250))):
             for line in overlay.get(name,[]):
                 corners=np.rint(np.asarray(line)*.75+offset).astype(np.int32)
                 cv2.polylines(canvas,[corners],True,(20,24,28),4,cv2.LINE_AA)
                 cv2.polylines(canvas,[corners],True,mark,2,cv2.LINE_AA)
+        if entry := overlay.get("entry_line"):
+            endpoints=np.rint(np.asarray(entry)*.75+offset).astype(np.int32)
+            mark=(145,255,100)
+            cv2.polylines(canvas,[endpoints],False,(20,24,28),4,cv2.LINE_AA)
+            cv2.polylines(canvas,[endpoints],False,mark,3 if overlay.get("entry_used") else 2,cv2.LINE_AA)
         target=overlay.get("target")
         if target is not None:
             px,py=np.rint(np.asarray(target["pixel"])*.75+offset).astype(int)
@@ -175,12 +181,14 @@ def panel(images,overview,t,points,env,labels,strategy_ids,telemetry):
         cv2.arrowedLine(canvas,(px,py),(px+int(29*np.cos(angle)),py-int(29*np.sin(angle))),
                         color,2,cv2.LINE_AA,tipLength=.29)
         cv2.circle(canvas,(px,py),9,(22,26,31),-1,cv2.LINE_AA)
-        cv2.putText(canvas,strategy_id,(px-5,py+5),0,.44,color,1,cv2.LINE_AA)
-    cv2.putText(canvas,f"{t:05.1f} s    Strategy A {strategy_scores['A']} : {strategy_scores['B']} Strategy B",
+        label_width=cv2.getTextSize(strategy_id,0,.36,1)[0][0]
+        cv2.putText(canvas,strategy_id,(px-label_width//2,py+4),0,.36,color,1,cv2.LINE_AA)
+    first,second=sorted(strategy_scores)
+    cv2.putText(canvas,f"{t:05.1f} s    {first} {strategy_scores[first]} : {strategy_scores[second]} {second}",
                 (185,742),0,.65,(242,242,242),1,cv2.LINE_AA)
     if any("overlay" in entry for entry in telemetry.values()):
         for i,(label,color) in enumerate((("SCORE ZONE",(75,200,255)),("START STRIP",(245,184,66)),
-                                          ("LOCKED DISK",(245,78,164)))):
+                                          ("HOME ENTRY",(145,255,100)),("LOCKED DISK",(245,78,164)))):
             cv2.line(canvas,(16,391+i*30),(38,391+i*30),color,2,cv2.LINE_AA)
             cv2.putText(canvas,label,(46,396+i*30),0,.47,color,1,cv2.LINE_AA)
     return np.ascontiguousarray(canvas[:,:,::-1])
