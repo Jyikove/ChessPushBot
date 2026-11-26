@@ -5,11 +5,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-# Region indices are used by the training masks and the output logits.
-FIELD_CLASSES = (
-    "background", "floor", "red_goal", "blue_goal", "red_start",
-    "blue_start", "central_placement", "wall",
-)
+from ..modeling.field_labels import FIELD_CLASSES
 
 
 class FieldHead(nn.Module):

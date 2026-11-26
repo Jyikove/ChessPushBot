@@ -47,6 +47,8 @@ python sim/duel.py --a sim/policies/orbit_chess.py --seed 115 --video
 
 ## 策略接口
 
+场地分割数据可通过 `python sim/collect_field_masks.py /path/outside/repo` 生成。每个样本包含 416×320 图像、区域类别 PNG 和可见围栏接地线 PNG。采集器用同一个相机模型对齐图像和标签。起步区为对应侧的 400×2000 mm 条带扣除得分区，遮挡物和 letterbox 填充的标签为 255。训练和验证使用独立随机种子。
+
 策略入口为 Python 文件，导出 `Policy` 类。构造函数收 `setup`，包含阵营、发车中心和航向、球门边界、场地尺寸、相机标定和电机顺序。
 
 `act(obs)` 每 0.1 秒调用一次，返回 `{"motor_pwm": [FL, FR, RL, RR]}`，PWM 为 −255 至 255 的整数。车体系 X 前、Y 左，偏航逆时针为正。场地原点为甲队发车侧左下内角，位置用米、角度用弧度、时钟用秒。观测字段如下。
