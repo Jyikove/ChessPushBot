@@ -57,6 +57,16 @@ python sim/duel.py --a sim/policies/orbit_chess.py --seed 115 --video
 
 `sim/train_zone_refiner.py` 训练得分区和起步条带的 104×80 细化头，提高相邻区域交界处的监督权重。部署接口 `zone_mask` 只更新普通地面、得分区和起步条带类别。棋子检测、原场地头和中央区细化头冻结。
 
+用以下命令复现得分区和起步条带的边界补采与续训。数据、初始权重和输出使用仓库外的路径。
+
+```sh
+python sim/collect_zone_boundaries.py "$BOUNDARY_DATA"
+python sim/continue_zone_refiner.py "$FIELD_DATA" "$BOUNDARY_DATA" \
+  "$FIELD_HEAD" "$CENTRAL_REFINER" "$ZONE_REFINER" "$OUTPUT"
+```
+
+补采包含得分区与起步条带交界、起步条带与普通地面交界、邻边遮挡和局部过曝。对照组使用原始训练集，实验组按四分之一的比例混入补采图。两组使用同一初始权重、更新步数和损失函数，以原验证集的四类 IoU 选择检查点，再用独立种子的困难验证集评估。棋子检测、原场地头和中央区细化头冻结。
+
 策略入口为 Python 文件，导出 `Policy` 类。构造函数收 `setup`，包含阵营、发车中心和航向、球门边界、场地尺寸、相机标定和电机顺序。
 
 `act(obs)` 每 0.1 秒调用一次，返回 `{"motor_pwm": [FL, FR, RL, RR]}`，PWM 为 −255 至 255 的整数。车体系 X 前、Y 左，偏航逆时针为正。场地原点为甲队发车侧左下内角，位置用米、角度用弧度、时钟用秒。观测字段如下。
