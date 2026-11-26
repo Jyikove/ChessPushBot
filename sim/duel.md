@@ -51,6 +51,8 @@ python sim/duel.py --a sim/policies/orbit_chess.py --seed 115 --video
 
 中央摆棋区困难样本可用 `sim/collect_central_field_cases.py` 采集。采集器记录画面内的预期虚线点、被棋子遮挡的点和被反光覆盖的点。 `sim/continue_central_field_head.py` 从同一个新版分割头启动两条等步数续训分支，比较原数据续训和混入困难图续训。棋子检测权重冻结。
 
+`sim/train_central_refiner.py` 使用 YOLO 第 2 层特征、原场地头的区域输出与低分辨率 RGB，训练一个 104×80 的中央区细化分支。可见的中央区轮廓用于辅助训练。推理仅细化中央区与普通地面的判定，原检测头、场地头和围栏接地线输出保持不变。
+
 策略入口为 Python 文件，导出 `Policy` 类。构造函数收 `setup`，包含阵营、发车中心和航向、球门边界、场地尺寸、相机标定和电机顺序。
 
 `act(obs)` 每 0.1 秒调用一次，返回 `{"motor_pwm": [FL, FR, RL, RR]}`，PWM 为 −255 至 255 的整数。车体系 X 前、Y 左，偏航逆时针为正。场地原点为甲队发车侧左下内角，位置用米、角度用弧度、时钟用秒。观测字段如下。
