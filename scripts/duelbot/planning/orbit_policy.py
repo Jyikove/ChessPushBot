@@ -217,6 +217,9 @@ class Policy(HeadingPolicy):
         self.pickup_visible = 0
         self._enter("deep_push", now)
 
+    def _home_alignment(self, lateral):
+        return lateral
+
     def _push_home(self, now, yaw, rate, accel=()):
         goal = self.goals.get(self.team)
         if self.lock and now - self.last_seen < .26:
@@ -253,6 +256,7 @@ class Policy(HeadingPolicy):
         lateral = float(np.clip(.65 * goal.lateral, -.085, .085)) if goal else 0.
         if (not self.home_near or not recent_goal) and now - self.last_seen < .26:
             lateral = float(np.clip(self.lock.lateral, -.08, .08)) if self.lock else 0.
+        lateral = self._home_alignment(lateral)
         self.pickup_visible = 0
         if self.home_near and not self.near_back_edge and (goal is None or goal.forward > .55):
             pickup_lane, self.pickup_visible = return_pickup(

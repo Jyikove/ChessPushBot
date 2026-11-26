@@ -12,6 +12,7 @@ sys.path[:0] = [str(SIM / "runtime"), str(SIM.parent / "scripts")]
 
 from duelbot.decision.routes import opening_target, return_pickup
 from duelbot.modeling.observations import Disk, Goal
+from duelbot.perception.home_zone import HomeZoneVision
 from duelbot.planning.orbit import orbit_command
 from duelbot.planning import flow_policy, orbit_policy
 
@@ -21,6 +22,37 @@ def disk(points, forward, team="A"):
 
 
 class OrbitPolicyTest(unittest.TestCase):
+    def test_learned_home_exclusion_needs_two_views_and_own_team(self):
+        vision = HomeZoneVision.__new__(HomeZoneVision)
+        vision.floor_x = np.arange(.20, 1.46, .015)
+        vision.floor_y = np.arange(-.75, .76, .015)
+        shape = (len(vision.floor_y), len(vision.floor_x))
+        vision.valid = np.ones(shape, bool)
+        vision.heading = vision.previous_heading = 0.
+        vision.previous_inside = ()
+        visible = np.zeros(shape, np.uint8)
+        visible[30:70, 20:50] = 1
+        own, opponent, unknown = (disk(10, .61, team) for team in ("A", "B", None))
+        uncertain_border = disk(5, .49, "A")
+        for expected in ((), (own,)):
+            vision._update_memberships((own, opponent, unknown, uncertain_border), visible, "A")
+            self.assertEqual(vision.confirmed, expected)
+        vision._update_memberships((own,), np.zeros_like(visible), "A")
+        self.assertEqual(vision.confirmed, ())
+
+    def test_learned_entrance_requires_visible_approach_ground(self):
+        vision = HomeZoneVision.__new__(HomeZoneVision)
+        vision.floor_x = np.arange(.20, 1.46, .015)
+        vision.floor_y = np.arange(-.75, .76, .015)
+        rows, cols = np.mgrid[:len(vision.floor_y), :len(vision.floor_x)]
+        vision.floor_uv = np.stack((cols, rows), axis=-1)
+        goal = (rows >= 30) & (rows < 70) & (cols >= 24) & (cols < 51)
+        entry, line = vision._entrance(goal, cols < 24)
+        self.assertAlmostEqual(entry[0], .56)
+        self.assertAlmostEqual(entry[1], -.0075)
+        self.assertEqual(line, [[24, 30], [24, 69]])
+        self.assertEqual(vision._entrance(goal, np.zeros_like(goal)), (None, None))
+
     def test_diagram_leaves_home_before_lock_and_excludes_home_goal_disks(self):
         with patch.object(orbit_policy, "OrbitVision"):
             instance = flow_policy.Policy({"side": "A", "camera": {}, "random_seed": 230})

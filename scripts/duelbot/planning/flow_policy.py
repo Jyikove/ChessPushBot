@@ -31,8 +31,11 @@ class Policy(OrbitPolicy):
         else:
             self._enter("scan_full" if full else "scan_half", now)
 
+    def _home_excluded(self):
+        return self.in_goals.get(self.team, ())
+
     def _candidate(self, yaw):
-        own_goal = self.in_goals.get(self.team, ())
+        own_goal = self._home_excluded()
         candidates = [d for d in self.disks if d not in own_goal and d.forward >= .22
                       and (not self.departing_home
                            or math.cos(yaw + math.atan2(d.lateral, d.forward)) >= 0.)]
