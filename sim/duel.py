@@ -21,6 +21,7 @@ sys.path.insert(0,str(SIM/"runtime"))
 from core import validate_action
 from duel_physics import CAMERA_STEPS, CONTROL_STEPS, HZ, HEADINGS, STARTS, DuelPhysics
 from field_spec import FIELD_DEPTH_M, FIELD_WIDTH_M, bounds
+from flowchart import WIDTH as FLOW_WIDTH, sidebar as flow_sidebar
 from room_appearance import PRESETS
 from shape_runtime import Detector,postprocess,prepare
 from video_settings import VIDEO_FPS
@@ -191,7 +192,8 @@ def panel(images,overview,t,points,env,labels,strategy_ids,telemetry):
                                           ("HOME ENTRY",(145,255,100)),("LOCKED DISK",(245,78,164)))):
             cv2.line(canvas,(16,391+i*30),(38,391+i*30),color,2,cv2.LINE_AA)
             cv2.putText(canvas,label,(46,396+i*30),0,.47,color,1,cv2.LINE_AA)
-    return np.ascontiguousarray(canvas[:,:,::-1])
+    combined=np.concatenate((canvas,flow_sidebar(telemetry,strategy_ids)),axis=1)
+    return np.ascontiguousarray(combined[:,:,::-1])
 
 
 def play(args, policies, strategy_ids, name, report, videos, camera):
@@ -211,12 +213,13 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
             for side, policy in zip("AB",policies,strict=True):
                 log=stack.enter_context((directory/f"strategy_{side}.log").open("w"))
                 workers.append(stack.enter_context(Worker(policy,log,args.policy_timeout,revision(policy))))
-            for side, worker in zip("AB",workers,strict=True):
+            for side, worker, strategy in zip("AB",workers,strategy_ids,strict=True):
+                options=getattr(args,"strategy_setup",{}).get(strategy,{})
                 worker.send(dict(protocol_version=1,side=side,starting_xy_m=STARTS[side][:2],
                                  starting_yaw_rad=HEADINGS[side],goal_xyxy_m=bounds("goal_"+side),
                                  field_size_m=[FIELD_WIDTH_M,FIELD_DEPTH_M],camera=camera,
                                  motor_order=["FL","FR","RL","RR"],video_debug=args.video,
-                                 random_seed=2*args.seed+(side=="B")))
+                                 random_seed=2*args.seed+(side=="B"), **options))
             faults={}
             for side, worker in zip("AB",workers,strict=True):
                 try:
@@ -234,7 +237,7 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                 telemetry_trace=stack.enter_context((directory/"video_telemetry.jsonl").open("w"))
                 videos.mkdir(parents=True,exist_ok=True)
                 encoder=stack.enter_context(subprocess.Popen([
-                    "ffmpeg","-loglevel","error","-f","rawvideo","-pix_fmt","bgr24","-s","960x750","-r",str(VIDEO_FPS),
+                    "ffmpeg","-loglevel","error","-f","rawvideo","-pix_fmt","bgr24","-s",f"{960+FLOW_WIDTH}x750","-r",str(VIDEO_FPS),
                     "-i","-","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p",
                     "-movflags","+faststart",
                     str(videos/f"{name}.mp4")],stdin=subprocess.PIPE))
@@ -290,6 +293,15 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                                 telemetry[side]["overlay"]=overlays[slot]
                         telemetry_trace.write(json.dumps(dict(t=env.time,**telemetry))+"\n")
                 if encoder:
+                    for side,state,overlay in zip("AB",states,overlays,strict=True):
+                        telemetry[side]["state"]=state
+                        if overlay is not None:
+                            camera_overlay=telemetry[side].setdefault("overlay",{})
+                            for key in ("flowchart","clock_stage","intent","target_eta_s"):
+                                if key in overlay:
+                                    camera_overlay[key]=overlay[key]
+                                else:
+                                    camera_overlay.pop(key,None)
                     record_video()
                 env.controls(actions,after_substep=record_video if encoder else None)
                 if (tick+1)%300==0:
@@ -330,10 +342,20 @@ def main():
     parser.add_argument("--policy-timeout",type=float,default=2.)
     parser.add_argument("--swap",action="store_true")
     parser.add_argument("--video",action="store_true")
+    parser.add_argument("--home-zone-model",type=Path,help="NCNN shared graph stem for compatible policies")
+    parser.add_argument("--timed",choices=("A","B"),help="Enable match-clock target ranking for one flow policy")
     args=parser.parse_args()
     if args.policy_timeout<=0 or not np.isfinite(args.policy_timeout):
         parser.error("policy timeout must be positive and finite")
     policies=tuple(p.resolve(strict=True) for p in (args.a,args.b))
+    args.strategy_setup={}
+    for identity in "AB":
+        options={}
+        if args.home_zone_model is not None:
+            options["home_zone_model"]=str(args.home_zone_model.resolve())
+        if args.timed==identity:
+            options["timed_strategy"]=True
+        args.strategy_setup[identity]=options
     cv2.setNumThreads(1)
     tag=datetime.datetime.now().strftime(f"duel-{args.seed}-%Y%m%d-%H%M%S-%f")
     artifacts=Path(os.environ.get("SIM_ARTIFACTS_ROOT",SIM.parent.parent/"三维仿真")).resolve()

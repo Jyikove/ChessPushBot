@@ -11,6 +11,7 @@ SIM = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(SIM / "runtime"), str(SIM.parent / "scripts")]
 
 from duelbot.decision.routes import opening_target, return_pickup
+from duelbot.decision.timed_routes import choose
 from duelbot.modeling.observations import Disk, Goal
 from duelbot.perception.home_zone import HomeZoneVision
 from duelbot.perception.zone_quads import ZoneQuads
@@ -23,6 +24,32 @@ def disk(points, forward, team="A"):
 
 
 class OrbitPolicyTest(unittest.TestCase):
+    def test_timed_selection_switches_to_visible_denial_and_rejects_late_jobs(self):
+        own = disk(5,.50)
+        own_scored = disk(10,.60)
+        enemy_scored = disk(10,.52,"B")
+        enemy_loose = disk(10,.35,"B")
+        candidates = (own,enemy_scored,enemy_loose)
+        self.assertEqual(choose(candidates,"A",(enemy_scored,),None,59.,61.).disk,own)
+        choice = choose(candidates,"A",(enemy_scored,),None,60.,60.)
+        self.assertEqual((choice.disk,choice.intent),(enemy_scored,"DENY"))
+        self.assertIsNone(choose((enemy_loose,),"A",(),None,96.,24.))
+        self.assertIsNone(choose((own_scored,),"A",(),None,117.,3.))
+
+    def test_timed_denial_retreat_returns_to_search(self):
+        with patch.object(orbit_policy,"OrbitVision") as vision:
+            vision.return_value.inspect.return_value = ((),{}, {},(),None)
+            policy = flow_policy.Policy({"side":"A","camera":{},"timed_strategy":True})
+            policy.reset_id = 0
+            policy.stamp = None
+            policy.raiding = True
+            policy.lock = None
+            policy._enter("side_retreat",63.)
+            policy.act(dict(time_s=64.,image_time_s=64.,rgb=np.zeros((8,8,3),np.uint8),
+                            reset_id=0,yaw_from_start_rad=math.pi/2,gyro_z_rad_s=0.))
+            self.assertEqual(policy.phase,"scan_half")
+            self.assertFalse(policy.raiding)
+
     def test_zone_fit_allows_nonparallel_edges_and_requires_entry_evidence(self):
         x, y = np.arange(.20,1.46,.015), np.arange(-.75,.76,.015)
         forward, lateral = np.meshgrid(x,y)

@@ -4,6 +4,7 @@ import math
 from core import wrap
 
 from ..decision.routes import opening_target
+from ..decision.timed_routes import CLOSEOUT_FROM, COLLECT_UNTIL, choose, stage
 from ..execution.drive import motor_action
 from ..settings import HOME_HEADING as HOME, MATCH_SECONDS, PUSH_IMPACT_DROP_M_S2, PUSH_IMPACT_MIN_M_S2
 from .orbit import orbit_command
@@ -25,10 +26,15 @@ class Policy(OrbitPolicy):
     def __init__(self, setup):
         super().__init__(setup)
         self.departing_home = False
+        self.timed_strategy = setup.get("timed_strategy", False)
+        self.intent = None
+        self.denial_exit_frames = 0
 
     def _start_search(self, now, yaw, *, full=False, leaving_home=False):
         self.lock = None
         self.scan_lock = False
+        self.raiding = False
+        self.intent = None
         self.search_direction = self.rng.choice((-1, 1))
         self.search_yaw = yaw
         self.swept = 0.
@@ -46,6 +52,17 @@ class Policy(OrbitPolicy):
         candidates = [d for d in self.disks if d not in own_goal and d.forward >= .22
                       and (not self.departing_home
                            or math.cos(yaw + math.atan2(d.lateral, d.forward)) >= 0.)]
+        if self.timed_strategy and self.now>=COLLECT_UNTIL:
+            choice = choose(candidates, self.team, self.in_goals.get(self.opponent, ()),
+                            self.goals.get(self.team), self.now, MATCH_SECONDS-self.now, self.lock)
+            if choice is not None and (choice.intent=="DENY" or self.now>=CLOSEOUT_FROM):
+                self.intent = choice
+                return choice.disk
+            if self.now>=CLOSEOUT_FROM:
+                return None
+            if choice is None and self.intent is not None and self.intent.intent=="DENY":
+                return None
+            self.intent = None
         own = opening_target(candidates, self.team)
         if own is not None and own.points in (10, 5):
             return own
@@ -62,7 +79,10 @@ class Policy(OrbitPolicy):
         bearing = math.atan2(disk.lateral, disk.forward)
         if math.hypot(disk.forward, disk.lateral) <= APPROACH_ORBIT_M and abs(bearing) < .18:
             side = disk in self.in_goals.get(self.opponent, ())
-            self._lock(disk, now, side_only=side, scan_target=True, yaw=yaw)
+            denial = (self.intent is not None and self.intent.disk==disk
+                      and self.intent.intent=="DENY" and side)
+            self._lock(disk, now, side_only=side, scan_target=True, yaw=yaw, raid=denial)
+            self.denial_exit_frames = 0
             self.departing_home = False
             self.reversed_orbit = False
             return self._place(now, yaw, rate, False, False)
@@ -145,6 +165,11 @@ class Policy(OrbitPolicy):
 
     def video_overlay(self):
         overlay = super().video_overlay()
+        overlay["flowchart"] = True
+        overlay["clock_stage"] = stage(self.now) if self.timed_strategy else "STANDARD"
+        if self.intent is not None:
+            overlay["intent"] = self.intent.intent
+            overlay["target_eta_s"] = round(self.intent.seconds,1)
         if self.stamp is not None:
             overlay["home_goal_excluded"] = len(self.in_goals.get(self.team, ()))
         if self.phase in ("approach", "side_retreat") and self.lock is not None and self.stamp - self.last_seen <= .26:
@@ -155,6 +180,7 @@ class Policy(OrbitPolicy):
 
     def act(self, obs):
         now, yaw, rate = obs["time_s"], obs["yaw_from_start_rad"], obs["gyro_z_rad_s"]
+        self.now = now
         self.current_yaw = yaw
         if self.reset_id != obs["reset_id"]:
             first_start = self.reset_id is None
@@ -201,7 +227,12 @@ class Policy(OrbitPolicy):
             contact = now - self.since >= .45 and (stalled or (near_wall and impact))
             return self._place(now, yaw, rate, fresh, contact)
         if self.phase == "side_push":
-            if (now - self.since >= .40 and impact) or now - self.since >= 4.:
+            if self.raiding and fresh:
+                exited = (self.last_seen==now and self.lock is not None and self.opponent in self.goals
+                          and self.lock not in self.in_goals.get(self.opponent, ()))
+                self.denial_exit_frames = self.denial_exit_frames + 1 if exited else 0
+            if (self.denial_exit_frames>=2 or (now - self.since >= .40 and impact)
+                    or now - self.since >= 4.):
                 self._enter("side_retreat", now)
                 return self._drive(-.14, 0., self.push_yaw, yaw, rate)
             tracked = self.lock is not None and now - self.last_seen <= .25
@@ -210,6 +241,9 @@ class Policy(OrbitPolicy):
         if self.phase == "side_retreat":
             if now - self.since < .65:
                 return self._drive(-.14, 0., self.push_yaw, yaw, rate)
+            if self.raiding:
+                self._start_search(now,yaw)
+                return self._search(now,yaw,rate,None)
             self._enter("face_home", now)
         if self.phase == "face_home":
             if abs(wrap(HOME - yaw)) > .09:
