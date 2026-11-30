@@ -1,166 +1,130 @@
+"""Camera-relative measurements for collection and goal approach."""
 import cv2
 import numpy as np
 
+from ..modeling.observations import Disk, Goal
 from .piece_values import PieceValues
 
 
 class Vision:
-    def _floor_point(self, x, y, z=0.):
-        pixel = np.array([[[float(x), float(y)]]])
-        u, v = cv2.undistortPoints(pixel, self.intrinsics, self.distortion)[0, 0]
-        ray = self.optical_to_car @ np.array([u, v, 1.])
-        if ray[2] < -.05:
-            return self.camera_origin + (z - self.camera_origin[2]) / ray[2] * ray
+    def __init__(self, camera):
+        self.intrinsics = np.asarray(camera["K"])
+        self.distortion = np.asarray(camera["opencv_distortion"])
+        self.optical_to_car = np.asarray(camera["R_ground_optical"])
+        self.camera_origin = np.asarray(camera["camera_base_position_m"])
+        self.model = None
+        self.disk_boxes = {}
+        self.previous_ranks = []
+        self.floor_x = np.arange(.20, 1.46, .015)
+        self.floor_y = np.arange(-.75, .76, .015)
+        x, y = np.meshgrid(self.floor_x, self.floor_y)
+        xyz = np.column_stack((x.ravel(), y.ravel(), np.zeros(x.size)))
+        optical = (xyz - self.camera_origin) @ self.optical_to_car
+        uv, _ = cv2.projectPoints(optical, np.zeros(3), np.zeros(3), self.intrinsics, self.distortion)
+        uv = uv.reshape(*x.shape, 2).astype(np.float32)
+        self.valid = (optical[:, 2].reshape(x.shape) > .05)
+        self.valid &= ((uv[..., 0] >= 1) & (uv[..., 0] < 639) & (uv[..., 1] >= 160) & (uv[..., 1] < 479))
+        uv[~self.valid] = -1
+        self.floor_uv = uv
 
-    def _edge_points(self, edge, rotation):
-        rows, cols = np.nonzero(edge)
-        if len(rows) < 12:
-            return np.empty((0, 2))
-        pixels = np.column_stack((cols, rows)).astype(float)
-        uv = cv2.undistortPoints(pixels, self.intrinsics, self.distortion).reshape(-1, 2)
-        rays = np.column_stack((uv, np.ones(len(uv)))) @ self.optical_to_car.T
-        rays = rays[rays[:, 2] < -.055]
-        points = self.camera_origin - self.camera_origin[2] * rays / rays[:, 2, None]
-        return points[:, :2] @ rotation.T
+    def reset(self):
+        self.previous_ranks.clear()
 
     @staticmethod
-    def _edge_coordinate(points, axis, span):
-        if len(points) < 12:
-            return None
-        values = points[:, axis]
-        bins = np.rint(values / .012).astype(int)
-        labels, counts = np.unique(bins, return_counts=True)
-        peak = labels[counts.argmax()] * .012
-        match = np.abs(values - peak) < .018
-        if match.sum() >= 12 and np.ptp(points[match, 1 - axis]) >= span:
-            return float(np.median(values[match]))
+    def motion_image(image):
+        # A fixed image crop is only used to test for a change over time.
+        gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+        return cv2.resize(gray[155:350, 40:600], (112, 39), interpolation=cv2.INTER_AREA)
 
-    def _end_wall_distance(self, rgb, rotation, axis=0, sign=-1):
-        # Track the visible bottom of the end wall even when disks hide the goal outline.
-        cols = np.arange(52, rgb.shape[1] - 51, 6)
-        wall = np.median(rgb[88:145, 155:485], axis=(0, 1))
-        similar = np.max(np.abs(rgb[140:, cols] - wall), axis=2) <= 12
-        visible = similar[:-4] | similar[1:-3] | similar[2:-2] | similar[3:-1] | similar[4:]
-        rows = np.argmax(~visible, axis=0) + 140
-        supported = (rows > 190) & (rows < 459)
-        edge = np.zeros(rgb.shape[:2], dtype=bool)
-        edge[rows[supported], cols[supported]] = True
-        points = self._edge_points(edge, rotation)
-        if len(points) < 16:
-            return None
-        # A disk occluding the seam makes the wall look farther away.
-        distances = sign * points[:, axis]
-        near = float(np.quantile(distances, .2))
-        if .15 < near < 1.16 and np.count_nonzero(np.abs(distances - near) < .035) >= 12:
-            return near
+    def _floor_point(self, x, y, height=0.):
+        pixel = np.asarray([[[x, y]]], dtype=float)
+        u, v = cv2.undistortPoints(pixel, self.intrinsics, self.distortion)[0, 0]
+        ray = self.optical_to_car @ np.array([u, v, 1.])
+        if ray[2] < -.055:
+            return self.camera_origin + (height - self.camera_origin[2]) / ray[2] * ray
 
-    def _plates(self, rgb):
-        # The amber push plate is distinct from the red and white glyphs.
-        hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    def _disks(self, image, *, debug=False, wide_detection=False):
+        if self.model is None:
+            self.model = PieceValues()
+        disks, ranks = [], []
+        self.disk_boxes = {}
+        self.detection_count = 0
+        if debug:
+            self.projection_rejects = 0
+        for box, team, value in self.model.observe(
+                image, keep_unclassified=True, wide_detection=wide_detection):
+            self.detection_count += 1
+            x0, _, x1, y1 = box
+            pixel = ((x0 + x1) / 2, min(y1 - 1, image.shape[0]-1))
+            relative = self._floor_point(*pixel)
+            if relative is None or relative[0] <= 0. or (
+                    not wide_detection and not .16 <= relative[0] <= 1.55):
+                if debug:
+                    self.projection_rejects += 1
+                continue
+            if value is not None:
+                ranks.append((pixel, team, value))
+                if not any(old_team == team and old_value == value and
+                           np.linalg.norm(np.subtract(old_pixel, pixel)) < 28.
+                           for old_pixel, old_team, old_value in self.previous_ranks):
+                    value = None
+            disk = Disk(float(relative[0]), float(relative[1]), pixel, team, value)
+            disks.append(disk)
+            self.disk_boxes[disk] = box
+        self.previous_ranks = ranks
+        return tuple(disks)
+
+    def _goals(self, image):
+        floor = cv2.remap(image, self.floor_uv, None, cv2.INTER_LINEAR).astype(np.float32)
+        red, green, blue = np.moveaxis(floor, -1, 0)
+        total = np.maximum(floor.sum(axis=-1), 1.)
+        chroma_r, chroma_b = (red - green) / total, (blue - green) / total
+        masks = {
+            "A": (chroma_r >= .041) & (np.abs(chroma_b) < .048),
+            "B": (chroma_b >= .036) & (np.abs(chroma_r) < .033),
+        }
+        goals = {}
+        for team, mask in masks.items():
+            clean = ((mask & self.valid & (total > 260)).astype(np.uint8))
+            clean = cv2.morphologyEx(clean, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+            _, labels, stats, _ = cv2.connectedComponentsWithStats(clean)
+            candidates = [(stats[i, cv2.CC_STAT_AREA], i) for i in range(1, len(stats))
+                          if stats[i, cv2.CC_STAT_WIDTH] >= 6 and stats[i, cv2.CC_STAT_HEIGHT] >= 9
+                          and stats[i, cv2.CC_STAT_AREA] >= 65]
+            if not candidates:
+                continue
+            _, label = max(candidates)
+            rows, cols = np.nonzero(labels == label)
+            goals[team] = Goal(team, float(np.percentile(self.floor_x[cols], 12)),
+                               float(np.median(self.floor_y[rows])),
+                               float(np.percentile(self.floor_x[cols], 90)))
+            masks[team] = labels == label
+        return goals, masks
+
+    def _occupied(self, image):
+        hsv = cv2.cvtColor(image, cv2.COLOR_RGB2HSV)
         mask = cv2.inRange(hsv, (8, 100, 40), (31, 255, 255))
         _, _, boxes, _ = cv2.connectedComponentsWithStats(mask)
         for x, y, width, height, area in boxes[1:]:
             if width < 18 or area < 140:
                 continue
-            # Project the lower edge of the plate, which sits close to the floor.
-            plate = self._floor_point(x + .5 * width, y + height - 2, .01)
-            if plate is not None:
-                yield plate[:2]
-
-    def _ranked_pieces(self, rgb, stamp, rotation):
-        if stamp == self.rank_stamp:
-            return self.rank_observations
-        if self.rank_model is None:
-            self.rank_model = PieceValues()
-        previous = self.rank_raw if self.rank_stamp is not None and stamp - self.rank_stamp <= .45 else []
-        raw, confirmed = [], []
-        for box, team, score in self.rank_model.observe(rgb):
-            x0, _, x1, y1 = box
-            point = self._floor_point((x0 + x1) / 2, y1 - 1.)
-            if point is None or not .19 < point[0] < 1.35:
-                continue
-            position = self.pos + rotation @ (point[:2] + [.028, 0.])
-            raw.append((position, team, score))
-            agree = score is not None and any(
-                side == team and value == score and np.linalg.norm(at - position) < .07
-                for at, side, value in previous
-            )
-            confirmed.append((position, team, score if agree else None))
-        self.rank_stamp, self.rank_raw, self.rank_observations = stamp, raw, confirmed
-        return confirmed
-
-    def _valued_disks(self, rgb, stamp, rotation, own):
-        red = not self.reverse if own else self.reverse
-        team = "A" if red else "B"
-        observed = [(p, value) for p, side, value in self._ranked_pieces(rgb, stamp, rotation)
-                    if side == team]
-        for p in self._colored_disks(rgb, rotation, red):
-            if all(np.linalg.norm(p - previous) > .052 for previous, _ in observed):
-                observed.append((p, None))
-        return observed
-
-    def _push_has_target(self, rgb, rotation):
-        # A compact dark silhouette of disk width ahead of the push face.
-        # Check both colors so an occluding opponent piece cannot hide a batch.
-        end_wall = self._end_wall_distance(rgb, rotation)
-        # Exclude the disks already past our goal line when the wall is visible.
-        reach = 1.35 if end_wall is None else min(1.35, end_wall - self.goal_front + .012)
-        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-        mask = cv2.inRange(gray, 0, 80)
-        _, _, boxes, _ = cv2.connectedComponentsWithStats(mask)
-        for x, y, width, height, area in boxes[1:]:
-            if width < 11 or height < 5 or area < .28 * width * height:
-                continue
-            piece = self._floor_point(x + .5 * width, y + height - 1)
-            if piece is None or not (.15 < piece[0] < reach and abs(piece[1]) < .20):
-                continue
-            width_m = width * (piece[0] - self.camera_origin[0]) / self.intrinsics[0, 0]
-            if .027 < width_m < .19:
+            point = self._floor_point(x + width / 2, y + height - 2, .01)
+            if point is not None and .15 < point[0] < .52 and abs(point[1]) < .22:
                 return True
         return False
 
-    def _colored_disks(self, rgb, rotation, red_side):
-        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-        _, _, boxes, _ = cv2.connectedComponentsWithStats(cv2.inRange(gray, 0, 82))
-        hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
-        for x, y, w, h, area in boxes[1:]:
-            if w < 13 or h < 6 or area < .25 * w * h:
-                continue
-            point = self._floor_point(x + .5 * w, y + h - 1)
-            if point is None or not .20 < point[0] < 1.25:
-                continue
-            width = w * (point[0] - self.camera_origin[0]) / self.intrinsics[0, 0]
-            if not .031 < width < .15:
-                continue
-            glyph = hsv[y:y + max(3, h // 2), x + w // 5:x + 4 * w // 5]
-            hue, sat, value = cv2.split(glyph)
-            red = ((hue < 10) | (hue > 164)) & (sat > 120) & (value > 65)
-            pale = (sat < 50) & (value > 143)
-            matches = red.mean() > .035 if red_side else red.mean() < .025 and pale.mean() > .07
-            if matches:
-                yield self.pos + rotation @ (point[:2] + [.026, 0.])
+    def sense(self, image):
+        disks = self._disks(image)
+        goals, masks = self._goals(image)
+        scoring = {}
+        for team in goals:
+            scoring[team] = tuple(disk for disk in disks if disk.team == team and
+                                  self._within_mask(disk, masks[team]))
+        loose = tuple(disk for disk in disks if not any(
+            self._within_mask(disk, masks[team]) for team in goals))
+        return loose, goals, scoring, self._occupied(image)
 
-    def _raid_goal_edge(self, rgb, rotation, exit_edge=False):
-        hue, saturation, value = cv2.split(cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV))
-        tint = ((hue <= 12) | (hue >= 169)) if self.reverse else (hue >= 103) & (hue <= 142)
-        mask = tint & (saturation >= 33) & (saturation <= 130) & (value >= 85)
-        floor = (saturation <= 38) & (value >= 95) & ~mask
-        edge = np.zeros_like(mask)
-        if exit_edge:
-            edge[5:] = mask[5:] & ~mask[1:-4] & floor[:-5]
-        else:
-            edge[:-5] = mask[:-5] & ~mask[1:-4] & floor[5:]
-        points = self._edge_points(edge, rotation)
-        ahead = self.raid_wing * points[:, 1]
-        points = points[(ahead > .10) & (ahead < .68)]
-        return self._edge_coordinate(points, 1, .10 if exit_edge else .12)
-
-    def _rail_targets(self, rgb, time, rotation):
-        lo, hi = self.enemy_goal
-        # Rail-side projections can extend slightly behind the visible end wall.
-        return [(p, v) for p, v in self._valued_disks(rgb, time, rotation, own=False)
-                if hi[0] - .135 < p[0] < hi[0] + .045 and lo[1] + .006 < p[1] < hi[1] - .006]
-
-    def _rail_guard(self, rgb):
-        return any(.16 < forward < 1.23 and abs(lateral) < .48
-                   for forward, lateral in self._plates(rgb))
+    def _within_mask(self, disk, mask):
+        row = int(np.argmin(abs(self.floor_y - disk.lateral)))
+        col = int(np.argmin(abs(self.floor_x - disk.forward)))
+        return np.count_nonzero(mask[max(0, row-2):row+3, max(0, col-2):col+3]) >= 8

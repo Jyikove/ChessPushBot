@@ -55,13 +55,18 @@ class DuelPhysics(Physics):
         return dict(time_s=self.time,dt_s=CONTROL_STEPS/HZ,reset_id=self.epoch,
                     yaw_from_start_rad=wrap(yaw-slot*math.pi),
                     gyro_z_rad_s=float(self.d.qvel[self.qvel[slot]+5]),
+                    accel_x_m_s2=self.accel_windows[slot].copy(),
                     encoder_m=self.encoder[slot].tolist(),camera_png=image)
 
-    def controls(self, actions):
+    def controls(self, actions, *, after_substep=None):
         validated = np.asarray([validate_action(a) for a in actions],dtype=float)
         self.pending.append((self.steps+6,validated))
-        for _ in range(CONTROL_STEPS):
+        for window in self.accel_windows:
+            window.clear()
+        for substep in range(CONTROL_STEPS):
             self._step()
+            if after_substep is not None and substep + 1 < CONTROL_STEPS:
+                after_substep()
         if self.lock_steps >= 3*HZ and self.time < 120.:
             self._reset_cars()
 
@@ -76,11 +81,12 @@ class DuelPhysics(Physics):
                                       self.d.qvel[start:start+6])
             self.d.xfrc_applied[body,:3]=force
             self.d.xfrc_applied[body,5]=torque
-        mujoco.mj_step(self.m,self.d)
+        self._advance_physics()
         if not np.isfinite(self.d.qpos).all() or any(w.number for w in self.d.warning):
             raise RuntimeError("MuJoCo numerical warning")
         if not settling:
             self.steps+=1
+            self.sample_accel_x()
         self.encoder+=self.speed/HZ
         self.floor_contact[:]=False
         touching=False
@@ -120,6 +126,8 @@ class DuelPhysics(Physics):
             self.d.qvel[b:b+6]=0.
         self.pending.clear()
         self.pwm[:]=self.encoder[:]=self.speed[:]=0.
+        for window in self.accel_windows:
+            window.clear()
         self.d.qacc_warmstart[:]=0.
         mujoco.mj_forward(self.m,self.d)
         self.epoch+=1

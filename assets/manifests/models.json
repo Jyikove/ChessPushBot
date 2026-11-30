@@ -5,7 +5,8 @@
     "field": "2026-11-17 competition notice, figure 1",
     "pusher": "290 mm arc pusher, unchanged M3 mounting interface",
     "imu_mount": "IMU转接板_v10_支座对齐",
-    "chess": "2026-11-17 competition notice and attachment 1"
+    "chess": "2026-11-17 competition notice and attachment 1",
+    "guard": "User print STL, one-piece underbody guard replacing the stock battery cover"
   },
   "files": [
     {
@@ -554,6 +555,11 @@
       "sha256": "2fbcfaedb69bc32c8c6cc23048c59c04f0253306e3d47ebc1bedcb8a117fa645"
     },
     {
+      "path": "assets/robot/one_piece_guard.stl",
+      "bytes": 299284,
+      "sha256": "4e754dfda1f15a8f38b4d537e1dec9f9192987bf65287f662393b3b7892d3c58"
+    },
+    {
       "path": "assets/robot/preview.png",
       "bytes": 202739,
       "sha256": "8ff3f0290459bff6c1b953ace126a889109b3acc1c532d7f08b564183e283354"
@@ -565,8 +571,8 @@
     },
     {
       "path": "assets/robot/simulation.json",
-      "bytes": 76618,
-      "sha256": "67a9b035593d536790deb21710249f22a257138b4fecd731ddf4535499ea9248"
+      "bytes": 80327,
+      "sha256": "6ae8371be992a483296874cf561f1407902396c680b7c0fa9efe209e6fa11797"
     },
     {
       "path": "assets/robot/visual_board.obj",
@@ -575,8 +581,8 @@
     },
     {
       "path": "assets/robot/visual_body.obj",
-      "bytes": 175724,
-      "sha256": "a3462a60ce90fcabdd704957b98bce20147e3e98ddbe7642f2ade5ad9c2835a6"
+      "bytes": 174223,
+      "sha256": "f8efc3bff877089b788317d56adabeb845001aefaa62c7a2f3bbdbf01f6fa8ba"
     },
     {
       "path": "assets/robot/visual_metal.obj",

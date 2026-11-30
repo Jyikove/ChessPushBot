@@ -11,6 +11,27 @@ from piece_spec import RADIUS_M,HALF_HEIGHT_M,MASS_KG,SPAWN_Z_M,inertia as piece
 ROOT=Path(__file__).resolve().parent
 def vec(a):return ' '.join(f'{float(x):.12g}' for x in np.asarray(a).ravel())
 def add(p,tag,**kw):return E.SubElement(p,tag,{k:vec(v) if isinstance(v,(tuple,list,np.ndarray)) else str(v) for k,v in kw.items()})
+
+
+def add_visual_mesh(asset, asset_dir, item):
+    name = item['name'] + '_visual'
+    path = asset_dir / item['file']
+    if not item.get('double_sided'):
+        add(asset, 'mesh', name=name, file=str(path))
+        return
+    # Classic MuJoCo culls back faces per scene. Duplicate only the winding
+    # of these visual triangles so all other meshes keep their culling behavior.
+    vertices, faces = [], []
+    for line in path.read_text().splitlines():
+        tag, _, values = line.partition(' ')
+        if tag == 'v':
+            vertices.append(values)
+        elif tag == 'f':
+            a, b, c = (int(index) - 1 for index in values.split())
+            faces.extend((f'{a} {b} {c}', f'{a} {c} {b}'))
+    add(asset, 'mesh', name=name, vertex=' '.join(vertices), face=' '.join(faces))
+
+
 def scene_xml(asset_dir,position=(1,1,0.001),pieces=((1.19,1,.18),),yaw=0):
     asset_dir=Path(asset_dir).resolve();config=json.loads((asset_dir/'simulation.json').read_text())
     m=E.Element('mujoco',model='raspbot_sim003');add(m,'compiler',angle='radian',inertiafromgeom='false',autolimits='true',usethread='false')
@@ -18,8 +39,13 @@ def scene_xml(asset_dir,position=(1,1,0.001),pieces=((1.19,1,.18),),yaw=0):
     visual=add(m,'visual');add(visual,'global',offwidth=640,offheight=480)
     default=add(m,'default');add(default,'geom',friction=(.3,.001,.0001),margin=0,gap=0,solref=(.01,1),solimp=(.95,.99,.001),condim=3)
     asset=add(m,'asset')
-    for item in config['visuals']:add(asset,'mesh',name=item['name']+'_visual',file=str(asset_dir/item['file']))
+    for item in config['visuals']:
+        add_visual_mesh(asset, asset_dir, item)
     for item in config['convex_parts']:add(asset,'mesh',name=item['name']+'_mesh',vertex=vec(item['vertices']))
+    guard = config.get('guard')
+    if guard is not None:
+        add(asset, 'mesh', name='guard_mesh', file=str(asset_dir/guard['file']),
+            scale=(guard['scale_to_m'],)*3)
     world=add(m,'worldbody');add(world,'light',pos=(1.5,1,3),dir=(0,0,-1),diffuse=(.8,.8,.8))
     x, y = FIELD_WIDTH_M, FIELD_DEPTH_M
     add(world,'geom',name='floor',type='plane',pos=(x/2,y/2,0),size=(x/2,y/2,.1),rgba=(.28,.36,.4,1),group=0)
@@ -38,6 +64,12 @@ def scene_xml(asset_dir,position=(1,1,0.001),pieces=((1.19,1,.18),),yaw=0):
     add(car,'inertial',pos=(-.01,0,.045),mass=1.2,diaginertia=(.002,.004,.005))
     colors={'body':(.34,.39,.41,1),'wheel':(.15,.18,.19,1),'board':(.35,.54,.42,1),'metal':(.68,.61,.4,1),'push':(.9,.5,.17,1)}
     for item in config['visuals']:add(car,'geom',name=item['name']+'_visual',type='mesh',mesh=item['name']+'_visual',rgba=colors[item['name']],contype=0,conaffinity=0,group=1)
+    if guard is not None:
+        add(car, 'geom', name='guard_visual', type='mesh', mesh='guard_mesh',
+            pos=guard['body_translation_m'], rgba=guard['rgba'], contype=0, conaffinity=0, group=1)
+        for box in guard['collision_boxes']:
+            add(car, 'geom', name='guard_'+box['name'], type='box', pos=box['body_center_m'],
+                size=box['half_size_m'], rgba=(.12,.58,.55,.28), group=2)
     add(car,'geom',name='chassis_collision',type='box',pos=(-.01,0,.046),size=(.075,.046,.02),rgba=(.1,.8,.8,.28),group=2)
     for i,(x,y) in enumerate([(x,y) for x in [-.069965,.046961] for y in [-.066275,.066275]]):add(car,'geom',name=f'support_{i}',type='ellipsoid',pos=(x,y,.030234),size=(.03014,.015375,.030234),friction=(.03,.001,.0001),priority=1,rgba=(.2,.8,.2,.28),group=2)
     for item in config['convex_parts']:add(car,'geom',name=item['name'],type='mesh',mesh=item['name']+'_mesh',rgba=(.1,1,.4,.5),group=2)

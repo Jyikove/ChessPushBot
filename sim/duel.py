@@ -21,8 +21,10 @@ sys.path.insert(0,str(SIM/"runtime"))
 from core import validate_action
 from duel_physics import CAMERA_STEPS, CONTROL_STEPS, HZ, HEADINGS, STARTS, DuelPhysics
 from field_spec import FIELD_DEPTH_M, FIELD_WIDTH_M, bounds
+from duel_video import DuelVideo, HEIGHT as VIDEO_HEIGHT, WIDTH as VIDEO_WIDTH
 from room_appearance import PRESETS
 from shape_runtime import Detector,postprocess,prepare
+from video_settings import VIDEO_FPS
 
 
 class Worker:
@@ -103,48 +105,6 @@ def encode(image):
     return base64.b64encode(png).decode("ascii")
 
 
-def panel(images,overview,t,points,env,labels,strategy_ids,telemetry):
-    top=np.concatenate([cv2.resize(im,(480,360)) for im in images],axis=1)
-    canvas=np.zeros((750,960,3),dtype=np.uint8)
-    canvas[:360]=top
-    canvas[360:720,240:720]=cv2.resize(overview,(480,360))
-    camera=env.m.camera("overview").id
-    rotation=env.d.cam_xmat[camera].reshape(3,3)
-    focal=180./np.tan(np.deg2rad(env.m.cam_fovy[camera])/2)
-    strategy_scores={}
-    for slot,(x,side,field_color,color) in enumerate(
-            ((12,"A","RED",(245,70,75)),(492,"B","WHITE",(232,241,248)))):
-        strategy_id=strategy_ids[slot]
-        strategy_scores[strategy_id]=points[side]["points"]
-        status=telemetry[side]
-        for detection in status["yolo"]:
-            a,b,c,d=(int(round(value*.75)) for value in detection["box"])
-            a+=480*slot
-            c+=480*slot
-            cv2.rectangle(canvas,(a,b),(c,d),(80,235,140),1)
-            cv2.putText(canvas,f'{detection["confidence"]:.2f}',(a,max(13,b-3)),0,.34,
-                        (80,235,140),1,cv2.LINE_AA)
-        cv2.rectangle(canvas,(x-4,7),(x+439,56),(22,26,31),-1)
-        cv2.putText(canvas,f"STRATEGY {strategy_id} | {field_color} | {labels[slot]}",
-                    (x,27),0,.55,color,1,cv2.LINE_AA)
-        cv2.putText(canvas,f'{status["state"]}   YAW {status["heading_deg"]:+.1f} deg   YOLO {len(status["yolo"])}',
-                    (x,48),0,.45,(220,230,236),1,cv2.LINE_AA)
-        point=(env.d.xpos[env.cars[slot]]-env.d.cam_xpos[camera])@rotation
-        depth=-point[2]
-        px=int(np.clip(480+focal*point[0]/depth,256,704))
-        py=int(np.clip(540-focal*point[1]/depth,375,705))
-        cv2.circle(canvas,(px,py),14,(22,26,31),-1,cv2.LINE_AA)
-        cv2.circle(canvas,(px,py),13,color,2,cv2.LINE_AA)
-        angle=np.deg2rad(status["heading_deg"])
-        cv2.arrowedLine(canvas,(px,py),(px+int(29*np.cos(angle)),py-int(29*np.sin(angle))),
-                        color,2,cv2.LINE_AA,tipLength=.29)
-        cv2.circle(canvas,(px,py),9,(22,26,31),-1,cv2.LINE_AA)
-        cv2.putText(canvas,strategy_id,(px-5,py+5),0,.44,color,1,cv2.LINE_AA)
-    cv2.putText(canvas,f"{t:05.1f} s    Strategy A {strategy_scores['A']} : {strategy_scores['B']} Strategy B",
-                (185,742),0,.65,(242,242,242),1,cv2.LINE_AA)
-    return np.ascontiguousarray(canvas[:,:,::-1])
-
-
 def play(args, policies, strategy_ids, name, report, videos, camera):
     directory=report/name
     directory.mkdir()
@@ -157,16 +117,19 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
             def record_motion():
                 poses=[env.d.xpos[body,:2].tolist()+[env.sensor_packet(i)["yaw_from_start_rad"]]
                        for i,body in enumerate(env.cars)]
-                motion_trace.write(json.dumps(dict(t=env.time,reset_id=env.epoch,poses=poses))+"\n")
+                motion_trace.write(json.dumps(dict(t=env.time,reset_id=env.epoch,poses=poses,
+                                                   cars_touching=env.contact))+"\n")
             workers=[]
             for side, policy in zip("AB",policies,strict=True):
                 log=stack.enter_context((directory/f"strategy_{side}.log").open("w"))
                 workers.append(stack.enter_context(Worker(policy,log,args.policy_timeout,revision(policy))))
-            for side, worker in zip("AB",workers,strict=True):
+            for side, worker, strategy in zip("AB",workers,strategy_ids,strict=True):
+                options=getattr(args,"strategy_setup",{}).get(strategy,{})
                 worker.send(dict(protocol_version=1,side=side,starting_xy_m=STARTS[side][:2],
                                  starting_yaw_rad=HEADINGS[side],goal_xyxy_m=bounds("goal_"+side),
                                  field_size_m=[FIELD_WIDTH_M,FIELD_DEPTH_M],camera=camera,
-                                 motor_order=["FL","FR","RL","RR"]))
+                                 motor_order=["FL","FR","RL","RR"],video_debug=args.video,
+                                 random_seed=2*args.seed+(side=="B"), **options))
             faults={}
             for side, worker in zip("AB",workers,strict=True):
                 try:
@@ -176,15 +139,30 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                     faults[side]=dict(time_s=env.time,error=str(error))
             encoder=None
             detector=None
+            composition=None
+            video_frames=0
+            video_step=HZ//VIDEO_FPS
+            assert HZ%VIDEO_FPS==0
             if args.video:
+                composition=DuelVideo(env)
                 detector=Detector(SIM/"resources/detector",(416,320),threads=1)
                 telemetry_trace=stack.enter_context((directory/"video_telemetry.jsonl").open("w"))
                 videos.mkdir(parents=True,exist_ok=True)
                 encoder=stack.enter_context(subprocess.Popen([
-                    "ffmpeg","-loglevel","error","-f","rawvideo","-pix_fmt","bgr24","-s","960x750","-r","5",
+                    "ffmpeg","-loglevel","error","-f","rawvideo","-pix_fmt","bgr24","-s",f"{VIDEO_WIDTH}x{VIDEO_HEIGHT}","-r",str(VIDEO_FPS),
                     "-i","-","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p",
+                    "-movflags","+faststart",
                     str(videos/f"{name}.mp4")],stdin=subprocess.PIPE))
                 stack.callback(encoder.stdin.close)
+
+            def record_video():
+                nonlocal video_frames
+                if env.steps%video_step==0:
+                    frame=composition.frame(video_images,env.render(True),env.scoreboard(),
+                                            env,telemetry,video_frames)
+                    encoder.stdin.write(frame.tobytes())
+                    video_frames+=1
+
             for tick in range(120*HZ//CONTROL_STEPS):
                 record_motion()
                 fresh=env.steps%CAMERA_STEPS==0
@@ -192,40 +170,70 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                 for slot,(side,worker) in enumerate(zip("AB",workers,strict=True)):
                     if side not in faults:
                         worker.send(env.sensor_packet(slot,encode(images[slot]) if fresh else None))
-                actions,states=[],[]
+                actions,states,overlays=[],[],[]
+                exceptions={}
+                recovery={}
                 for side,worker in zip("AB",workers,strict=True):
                     action={"motor_pwm":[0]*4}
                     state="FAULT"
+                    overlay=None
                     if side not in faults:
                         try:
                             candidate=worker.receive()
                             validate_action(candidate["action"])
                             state=candidate["state"]
                             action=candidate["action"]
+                            overlay=candidate.get("overlay")
+                            if reports := candidate.get("exceptions"):
+                                exceptions[side]=reports
+                            if decisions := candidate.get("recovery"):
+                                recovery[side]=decisions
                         except (ValueError,RuntimeError,KeyError,TypeError) as error:
                             faults[side]=dict(time_s=env.time,error=str(error))
                     actions.append(action)
                     states.append(state)
-                trace.write(json.dumps(dict(t=env.time,reset_id=env.epoch,actions=actions))+"\n")
+                    overlays.append(overlay)
+                control_record=dict(t=env.time,reset_id=env.epoch,actions=actions,states=dict(zip("AB",states)))
+                if exceptions:
+                    control_record["exceptions"]=exceptions
+                if recovery:
+                    control_record["recovery"]=recovery
+                trace.write(json.dumps(control_record)+"\n")
                 if fresh:
                     points=env.scoreboard()
                     score_trace.write(json.dumps(dict(t=env.time,score={s:points[s]["points"] for s in "AB"},
                                                       pieces={s:[p["instance_id"] for p in points[s]["pieces"]] for s in "AB"}))+"\n")
                     if encoder:
+                        video_images=images
                         telemetry={}
                         for slot,(side,image,state) in enumerate(zip("AB",images,states,strict=True)):
                             mat,transform=prepare(image[:,:,::-1],(416,320))
                             raw,_=detector.forward(mat)
                             heading=env.sensor_packet(slot)["yaw_from_start_rad"]+HEADINGS[side]
+                            speed,accel=composition.kinematics(env,slot)
                             telemetry[side]=dict(state=state,heading_deg=(np.rad2deg(heading)+180)%360-180,
+                                                 speed_m_s=speed,longitudinal_accel_m_s2=accel,
                                                  yolo=postprocess(raw,transform))
+                            if overlays[slot] is not None:
+                                telemetry[side]["overlay"]=overlays[slot]
                         telemetry_trace.write(json.dumps(dict(t=env.time,**telemetry))+"\n")
-                        encoder.stdin.write(panel(images,env.render(True),env.time,points,env,
-                                                  [p.stem for p in policies],strategy_ids,telemetry).tobytes())
-                env.controls(actions)
+                if encoder:
+                    for slot,(side,state,overlay) in enumerate(zip("AB",states,overlays,strict=True)):
+                        telemetry[side]["state"]=state
+                        heading=env.sensor_packet(slot)["yaw_from_start_rad"]+HEADINGS[side]
+                        telemetry[side]["heading_deg"]=(np.rad2deg(heading)+180)%360-180
+                        telemetry[side].setdefault("overlay",{})["orbit_retry"]=bool(
+                            overlay and overlay.get("orbit_retry"))
+                    first_frame=(env.steps+video_step-1)//video_step
+                    for side,reports in exceptions.items():
+                        composition.alerts.add(side,reports,first_frame)
+                    record_video()
+                env.controls(actions,after_substep=record_video if encoder else None)
                 if (tick+1)%300==0:
                     print(name,f"{env.time:.0f}s",flush=True)
             assert env.time==120.
+            if encoder:
+                assert video_frames==120*VIDEO_FPS
             record_motion()
             at_horn=env.scoreboard()
             settle_seconds,settled=env.settle()
@@ -252,17 +260,27 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--a",type=Path,default=SIM/"policies/near_side.py")
+    parser.add_argument("--a",type=Path,default=SIM/"policies/behind_pile.py")
     parser.add_argument("--b",type=Path,default=SIM/"policies/behind_pile.py")
     parser.add_argument("--seed",type=int,default=77)
     parser.add_argument("--appearance",choices=list(PRESETS),default="overcast")
     parser.add_argument("--policy-timeout",type=float,default=2.)
     parser.add_argument("--swap",action="store_true")
     parser.add_argument("--video",action="store_true")
+    parser.add_argument("--home-zone-model",type=Path,help="NCNN shared graph stem for compatible policies")
+    parser.add_argument("--timed",choices=("A","B"),help="Enable match-clock target ranking for one flow policy")
     args=parser.parse_args()
     if args.policy_timeout<=0 or not np.isfinite(args.policy_timeout):
         parser.error("policy timeout must be positive and finite")
     policies=tuple(p.resolve(strict=True) for p in (args.a,args.b))
+    args.strategy_setup={}
+    for identity in "AB":
+        options={}
+        if args.home_zone_model is not None:
+            options["home_zone_model"]=str(args.home_zone_model.resolve())
+        if args.timed==identity:
+            options["timed_strategy"]=True
+        args.strategy_setup[identity]=options
     cv2.setNumThreads(1)
     tag=datetime.datetime.now().strftime(f"duel-{args.seed}-%Y%m%d-%H%M%S-%f")
     artifacts=Path(os.environ.get("SIM_ARTIFACTS_ROOT",SIM.parent.parent/"三维仿真")).resolve()

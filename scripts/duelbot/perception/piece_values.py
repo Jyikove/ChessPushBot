@@ -22,17 +22,21 @@ class PieceValues:
         self.threshold = meta["min_score_confidence"]
         self.top = meta["view_top_fractions"][0]
 
-    def observe(self, rgb):
+    def observe(self, rgb, *, keep_unclassified=False, wide_detection=False):
         rows, cols = rgb.shape[:2]
         raw, transform = prepare(rgb[:, :, ::-1].copy(), self.detector.wh)
-        detections = postprocess(self.detector.forward(raw)[0], transform, conf=.30, iou=.55)
+        boxes_raw = self.detector.forward(raw)[0]
+        detections = (postprocess(boxes_raw, transform) if wide_detection
+                      else postprocess(boxes_raw, transform, conf=.30, iou=.55))
         # Train and infer on the same top section of the 416-pixel-wide view.
         view = cv2.resize(rgb, (416, 312), interpolation=cv2.INTER_LINEAR)
-        crops, boxes = [], []
+        crops, boxes, result = [], [], []
         for d in detections:
             x0, y0, x1, y1 = d["box"]
             if not (1 < x0 < x1 < cols - 1 and 1 < y0 < y1 < rows - 1 and
                     x1 - x0 > 20 and y1 - y0 > 9):
+                if keep_unclassified:
+                    result.append(((x0, y0, x1, y1), None, None))
                 continue
             a, c = int(x0 * 416 / cols), int(np.ceil(x1 * 416 / cols))
             b, e = int(y0 * 312 / rows), int(np.ceil(y1 * 312 / rows))
@@ -40,13 +44,12 @@ class PieceValues:
             crops.append(cv2.resize(crop, (96, 96), interpolation=cv2.INTER_LINEAR))
             boxes.append((x0, y0, x1, y1))
         if not boxes:
-            return []
+            return result
         pixels = np.ascontiguousarray(np.stack(crops).transpose(0, 3, 1, 2), dtype=np.float32)
         self.net.setInput(pixels * (2. / 255.) - 1.)
         logits = self.net.forward()
         weights = np.exp(logits - logits.max(axis=1, keepdims=True))
         weights /= weights.sum(axis=1, keepdims=True)
-        observations = []
         for box, faces in zip(boxes, weights, strict=True):
             team = self.classes[int(faces.argmax())][0]
             probabilities = {}
@@ -54,9 +57,11 @@ class PieceValues:
                 if team == side:
                     probabilities[value] = probabilities.get(value, 0.) + float(probability)
             if sum(probabilities.values()) < .90:
+                if keep_unclassified:
+                    result.append((box, None, None))
                 continue
             value = max(probabilities, key=probabilities.get)
             confidence = probabilities[value]
             # The caller retains UNKNOWN (None) until the score is corroborated.
-            observations.append((box, team, value if confidence >= self.threshold else None))
-        return observations
+            result.append((box, team, value if confidence >= self.threshold else None))
+        return result
