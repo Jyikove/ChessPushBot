@@ -13,6 +13,7 @@ class Vision:
         self.optical_to_car = np.asarray(camera["R_ground_optical"])
         self.camera_origin = np.asarray(camera["camera_base_position_m"])
         self.model = None
+        self.disk_boxes = {}
         self.previous_ranks = []
         self.floor_x = np.arange(.20, 1.46, .015)
         self.floor_y = np.arange(-.75, .76, .015)
@@ -46,10 +47,13 @@ class Vision:
         if self.model is None:
             self.model = PieceValues()
         disks, ranks = [], []
+        self.disk_boxes = {}
+        self.detection_count = 0
         if debug:
             self.projection_rejects = 0
         for box, team, value in self.model.observe(
                 image, keep_unclassified=True, wide_detection=wide_detection):
+            self.detection_count += 1
             x0, _, x1, y1 = box
             pixel = ((x0 + x1) / 2, min(y1 - 1, image.shape[0]-1))
             relative = self._floor_point(*pixel)
@@ -64,7 +68,9 @@ class Vision:
                            np.linalg.norm(np.subtract(old_pixel, pixel)) < 28.
                            for old_pixel, old_team, old_value in self.previous_ranks):
                     value = None
-            disks.append(Disk(float(relative[0]), float(relative[1]), pixel, team, value))
+            disk = Disk(float(relative[0]), float(relative[1]), pixel, team, value)
+            disks.append(disk)
+            self.disk_boxes[disk] = box
         self.previous_ranks = ranks
         return tuple(disks)
 

@@ -1,6 +1,7 @@
 """JSON-lines subprocess boundary for local strategy code."""
 import base64
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
+from dataclasses import asdict
 import importlib.util
 import json
 from pathlib import Path
@@ -25,6 +26,11 @@ def state_label(policy):
 
 
 def main(path):
+    with ExitStack() as stack:
+        serve(path, stack)
+
+
+def serve(path, stack):
     path = Path(path).resolve()
     sys.path.insert(0,str(path.parent))
     spec = importlib.util.spec_from_file_location("active_strategy", path)
@@ -37,11 +43,18 @@ def main(path):
             for key in ("starting_xy_m", "goal_xyxy_m"):
                 setup.pop(key, None)
         policy = module.Policy(setup)
+    simulation_time = 0.
+    monitor = None
+    handles_exceptions = hasattr(policy, "drain_exception_tick")
+    if hasattr(policy, "start_exception_monitor"):
+        options = {"handle_exceptions": True} if handles_exceptions else {}
+        monitor = stack.enter_context(policy.start_exception_monitor(lambda: simulation_time, **options))
     print('{"ready":true}',flush=True)
     image = None
     image_time = None
     for line in sys.stdin:
         observation = json.loads(line)
+        simulation_time = observation["time_s"]
         if not uses_odometry:
             observation.pop("encoder_m", None)
         encoded = observation.pop("camera_png")
@@ -56,6 +69,16 @@ def main(path):
             overlay = policy.video_overlay() if setup.get("video_debug") and hasattr(policy, "video_overlay") else None
         validate_action(action)
         result = dict(action=action, state=state_label(policy))
+        if monitor is not None:
+            if handles_exceptions:
+                reports, recovery = policy.drain_exception_tick()
+                if recovery:
+                    result["recovery"] = recovery
+            else:
+                monitor.synchronize()
+                reports = monitor.drain()
+            if reports:
+                result["exceptions"] = [asdict(report) for report in reports]
         if overlay is not None:
             result["overlay"] = overlay
         print(json.dumps(result),flush=True)

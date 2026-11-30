@@ -10,6 +10,12 @@ from core import WHEEL,validate_action
 from room_appearance import apply_room,camera_response
 from photo_room import apply_photos
 
+# CAD assembly estimate for the PCB top-surface center, in the simulation
+# chassis frame (+X forward, +Y left, +Z up), in metres.
+IMU_MOUNT_BODY_M = (-0.0255, 0.0, 0.126877)
+WHEEL_FLOOR_SOLREF = (.10, 1.)
+PHYSICS_SUBSTEPS = 2
+
 def wheel_force(pwm, speed, deadband, limit, rotation, velocity):
  effective=np.sign(pwm)*np.maximum(0,abs(pwm)-deadband)/(255-deadband)*limit
  speed+=(effective-speed)*(1-math.exp(-1/240/.09))
@@ -19,12 +25,15 @@ def wheel_force(pwm, speed, deadband, limit, rotation, velocity):
  return rotation@np.array([wrench[0],wrench[1],0]),.11*wrench[2]
 
 class Physics:
- def __init__(self,c,positions,car=(1.5,1.,.001),yaw=0,render=True,appearance='baseline',opponent=None):
+ def __init__(self,c,positions,car=(1.5,1.,.001),yaw=0,render=True,appearance='baseline',opponent=None,
+              *,physics_substeps=PHYSICS_SUBSTEPS,wheel_floor_solref=WHEEL_FLOOR_SOLREF):
   self.c=c;self.car_start=car;self.positions=positions
   wheel_response=c.get('wheel_response',{})
   self.wheel_deadband=np.asarray(wheel_response.get('deadband_pwm',18),dtype=float)
   self.wheel_max_speed=np.asarray(wheel_response.get('max_speed_m_s',.32),dtype=float)
   xml=E.fromstring(scene_xml(ROOT.parent/'assets/robot',position=car,pieces=positions,yaw=yaw))
+  self.physics_substeps=physics_substeps
+  xml.find('option').set('timestep',str(1/(240*self.physics_substeps)))
   # Static fixed camera, gimbal posture represented explicitly by published extrinsics.
   for name in ['pan','tilt']:
    joint=xml.find('.//joint[@name="'+name+'"]');parent=xml.find('.//body[@name="'+('pan_body' if name=='pan' else 'tilt_body')+'"]');parent.remove(joint)
@@ -34,7 +43,8 @@ class Physics:
   tilt=xml.find('.//body[@name="tilt_body"]');E.SubElement(tilt,'camera',name='onboard')
   apply_scene(xml,profile,rf)
   world=xml.find('worldbody')
-  E.SubElement(world.find("body[@name='car']"),'site',name='imu_body',size='.001',rgba='0 0 0 0',group='5')
+  E.SubElement(world.find("body[@name='car']"),'site',name='imu_body',
+               pos=' '.join(map(str,IMU_MOUNT_BODY_M)),size='.001',rgba='0 0 0 0',group='5')
   if opponent is not None:
    start,heading=opponent
    second=deepcopy(world.find("body[@name='car']"))
@@ -44,8 +54,17 @@ class Physics:
    second.set('quat',f'{math.cos(heading/2)} 0 0 {math.sin(heading/2)}')
    world.append(second)
   sensors=E.SubElement(xml,'sensor')
-  for suffix in ('','_B') if opponent is not None else ('',):
+  suffixes=('','_B') if opponent is not None else ('',)
+  wheel_floor_contacts=E.SubElement(xml,'contact') if wheel_floor_solref is not None else None
+  for suffix in suffixes:
    E.SubElement(sensors,'accelerometer',name='imu_accel'+suffix,site='imu_body'+suffix)
+   if wheel_floor_contacts is not None:
+    # Keep the original wheel friction and impedance, with a separate
+    # response time and damping ratio for the wheel–floor pairs.
+    for wheel in range(4):
+     E.SubElement(wheel_floor_contacts,'pair',geom1='floor',geom2=f'support_{wheel}{suffix}',
+                  condim='3',friction='.03 .03 .001 .0001 .0001',
+                  solimp='.95 .99 .001 .5 2',solref=' '.join(map(str,wheel_floor_solref)))
   apply_room(xml,appearance);self.camera_gain=camera_response(appearance,self.map.shape[:2])
   E.SubElement(world,'camera',name='overview',pos='1.5 1 3',xyaxes='1 0 0 0 1 0',fovy='60')
   assets={}
@@ -69,7 +88,7 @@ class Physics:
    self.light_specular=self.m.light_specular.copy()
    self.light_ambient=self.m.light_ambient[self.ambient_light].copy()
   self.soft_light=mujoco.mj_name2id(self.m,mujoco.mjtObj.mjOBJ_LIGHT,'field_overhead_fill') if appearance=='photo-room' else None
-  for _ in range(240):mujoco.mj_step(self.m,self.d)
+  for _ in range(240):self._advance_physics()
   self.d.time=0;self.d.qvel[:]=0;self.d.qacc_warmstart[:]=0;mujoco.mj_forward(self.m,self.d)
   self.car=mujoco.mj_name2id(self.m,mujoco.mjtObj.mjOBJ_BODY,'car');self.pieces=[mujoco.mj_name2id(self.m,mujoco.mjtObj.mjOBJ_BODY,f'piece_{i:02}') for i in range(len(positions))]
   self.renderer=mujoco.Renderer(self.m,height=960,width=1280) if render else None;self.opt=mujoco.MjvOption();self.opt.geomgroup[:]=[1,1,0,0,0,0]
@@ -113,6 +132,9 @@ class Physics:
   if (self.steps*100)//240 != ((self.steps-1)*100)//240:
    for address,window in zip(self.accel_addresses,self.accel_windows,strict=True):
     window.append(float(self.d.sensordata[address]))
+ def _advance_physics(self):
+  # Hold each 240 Hz drive update through the finer contact integration.
+  mujoco.mj_step(self.m,self.d,nstep=self.physics_substeps)
  def step(self,a,ref):
   self.accel_windows[0].clear()
   self.last_control_contacts=set();u=np.array(validate_action(a));self.delay.append((self.steps+6,u))
@@ -122,7 +144,7 @@ class Physics:
                         self.d.xmat[self.car].reshape(3,3),self.d.qvel[:6])
    self.d.xfrc_applied[:]=0;self.d.xfrc_applied[self.car,:3]=fw;self.d.xfrc_applied[self.car,5]=torque
    self.max_force=max(self.max_force,float(np.linalg.norm(fw)))
-   mujoco.mj_step(self.m,self.d);self.steps+=1
+   self._advance_physics();self.steps+=1
    self.sample_accel_x()
    self.contacts+=sum(1 for x in self.d.contact if ('piece_' in (mujoco.mj_id2name(self.m,mujoco.mjtObj.mjOBJ_GEOM,int(x.geom1)) or '') or 'piece_' in (mujoco.mj_id2name(self.m,mujoco.mjtObj.mjOBJ_GEOM,int(x.geom2)) or '')))
    for contact in self.d.contact:

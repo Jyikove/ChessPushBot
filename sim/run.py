@@ -4,18 +4,22 @@ os.environ.setdefault('MUJOCO_GL','glfw');sim=Path(__file__).resolve().parent;sy
 from goal_slots import FIELD_CENTERS as CENTERS, plan, delivery_path
 from physics import Physics
 from room_appearance import PRESETS
-from referee import Referee, sample_central_layout
+from referee import Referee, sample_solo_layout
 from field_spec import GOALS, GOAL_A_Y0, GOAL_A_Y1, GOAL_A_X1, center
 from camera import Camera, prepare,postprocess
 from core import wrap,WHEEL
 from piece_spec import HALF_HEIGHT_M, RADIUS_M, SPAWN_Z_M
 from video_settings import VIDEO_FPS
 def make_board(seed):
- return dict(seed=seed,start=list(center("start_A")),points=sample_central_layout(seed).tolist())
+ return dict(seed=seed,start=list(center("start_A")),points=sample_solo_layout(seed)[:,:2].tolist())
 board=make_board(int(os.environ.get('BOARD_SEED','77')))
 appearance=os.environ.get('SIM_APPEARANCE','baseline')
 if appearance not in PRESETS:raise SystemExit(f"SIM_APPEARANCE must be one of: {', '.join(PRESETS)}")
-run_name=f"sim-match-field-seed-{board['seed']}"+('' if appearance=='baseline' else f'-{appearance}')
+run_name=f"sim-match-field-random-seed-{board['seed']}"+('' if appearance=='baseline' else f'-{appearance}')
+score_model=os.environ.get('SIM_SCORE_MODEL')
+if score_model:
+ from datetime import datetime,timezone
+ run_name+=datetime.now(timezone.utc).strftime('-score-shadow-%Y%m%dT%H%M%S%fZ')
 reports=sim.parent.parent/'三维仿真/报告'/run_name
 out=sim.parent.parent/'三维仿真/视频'/run_name;c=dict(camera=json.loads((sim/'resources/camera/camera_profile.json').read_text()),goals=[GOALS[0]]);grid=np.array([(x/10+.05,y/10+.05) for x in range(30) for y in range(20)])
 # Enclose tilted chess cylinders and every pusher collision primitive by spheres.
@@ -235,10 +239,12 @@ class Brain:
   self.state=state;u=WHEEL@np.array([v,0,.11*w]);return dict(motor_pwm=np.rint(np.where(abs(u)>1e-6,np.sign(u)*(18+237*abs(u)/.32),0)).clip(-255,255).astype(int).tolist())
 def text(im,s,xy,size=.55,color=(215,229,233)):
  cv2.putText(im,s,xy,cv2.FONT_HERSHEY_SIMPLEX,size,color,1,cv2.LINE_AA)
-def compose(o,top,b,ref,a):
+def compose(o,top,b,ref,a,score_labels=None):
  im=np.full((900,1280,3),(30,33,36),np.uint8);rgb=o['rgb'][:,:,::-1].copy();t=o['time_s'];p=b.pos;h=b.yaw
- for box in b.boxes:
+ for i,box in enumerate(b.boxes):
   x,y,u,v=map(round,box['box']);cv2.rectangle(rgb,(x,y),(u,v),(36,240,130),2);cv2.putText(rgb,f"{box['confidence']:.2f}",(x,max(y-3,14)),0,.43,(26,155,50),1,cv2.LINE_AA)
+  if score_labels and i in score_labels:
+   cv2.putText(rgb,score_labels[i],(x,min(v+14,478)),0,.43,(10,205,255),1,cv2.LINE_AA)
  def panel(pic,x):im[30:450,x:x+640]=cv2.copyMakeBorder(cv2.resize(pic,(560,420)),0,0,40,40,cv2.BORDER_CONSTANT,value=(30,33,36))
  panel(rgb,0);panel(top[:,:,::-1],640);text(im,'01   ONBOARD CAMERA   /   YOLO',(18,21));text(im,'02   OVERHEAD CAMERA   /   PHYSICS',(658,21));text(im,'03   WORLD MODEL   /   VISUAL ESTIMATES',(18,478));text(im,f"04   STATE  /  SEED {board['seed']}  /  CENTER SCORING",(658,478));x0,y0=38,855;z=176
  def xy(v):return (int(x0+v[0]*z),int(y0-v[1]*z))
@@ -264,6 +270,10 @@ def compose(o,top,b,ref,a):
 def main():
  live=os.environ.get('SIM_LIVE')=='1';window='ChessPushBot - Live Simulation'
  out.mkdir(parents=True,exist_ok=True);reports.mkdir(parents=True,exist_ok=True);vid=out/'四视图.mp4';log=[];audit=[];prefix=int(os.environ.get('TEST_SECONDS','120'));positions=np.array([[*p,SPAWN_Z_M] for p in board['points']]);env=Physics(c,positions,car=(*board['start'],.001),appearance=appearance);ref=Referee(c['goals'],32,center_only=True,time_limit=prefix)
+ shadow=None
+ if score_model:
+  from score_shadow import ScoreShadow
+  shadow=ScoreShadow(score_model,env)
  # Overview framing only: fill the pane with the complete 3 x 2 m field.
  camid=mujoco.mj_name2id(env.m,mujoco.mjtObj.mjOBJ_CAMERA,'overview');env.m.cam_fovy[camid]=44.
  controls=('LED strips (%)','Window light (%)')
@@ -297,8 +307,10 @@ def main():
        light_levels=levels;env.set_room_lighting(*levels)
        light_changes.append(dict(t=env.time,strip_percent=levels[0],window_percent=levels[1]))
      mujoco.mj_kinematics(env.m,env.d);mujoco.mj_camlight(env.m,env.d);o=env.obs();a=b.act(o)
+     if shadow and abs(o['time_s']-o['image_time_s'])<1e-6:
+      shadow.observe(o,b.boxes)
      if k%2==0 or ref.done:
-      im=compose(o,env.render(True),b,ref,a);enc.stdin.write(im.tobytes());log.append(dict(t=env.time,pose=o['pose'],state=b.state,pwm=a['motor_pwm'],detections=len(b.boxes),tracks=len(b.mapped(env.time)),route=b.seq.copy(),mapped_pieces={k:b.db[k]['p'].tolist() for k in b.mapped(env.time)},estimated_load=b.load,goal_slot=b.slot,slot_counts=b.counts.copy(),score=len(ref.active),odo=b.odo,plans=b.plans));
+      im=compose(o,env.render(True),b,ref,a,shadow.overlays if shadow else None);enc.stdin.write(im.tobytes());log.append(dict(t=env.time,pose=o['pose'],state=b.state,pwm=a['motor_pwm'],detections=len(b.boxes),tracks=len(b.mapped(env.time)),route=b.seq.copy(),mapped_pieces={k:b.db[k]['p'].tolist() for k in b.mapped(env.time)},estimated_load=b.load,goal_slot=b.slot,slot_counts=b.counts.copy(),score=len(ref.active),odo=b.odo,plans=b.plans));
       if k==20:
        ok,jpeg=cv2.imencode('.jpg',im)
        if ok:(out/'画面预览.jpg').write_bytes(jpeg.tobytes())
@@ -314,5 +326,6 @@ def main():
     if live:cv2.destroyAllWindows()
     enc.stdin.close();solver.stdin.close();env.close()
    if enc.wait():raise RuntimeError('video encoding failed')
+ if shadow:shadow.save(reports)
  (reports/'运行记录.json').write_text(json.dumps(dict(seed=board['seed'],board=board,map_events=b.map_events,retreat_reviews=b.review_log,visual_recounts=b.recounts,scoring='center_inside_immediate',checks=checks,breakdown=breakdown,audit=audit,plate_radius=Rplate,safe_x=ZONE+SAFE+.025,result=ref.finish() if ref.done else None,frames=log,lighting=light_changes),ensure_ascii=False),encoding='utf-8');print('DONE',log[-1])
 if __name__=='__main__':main()

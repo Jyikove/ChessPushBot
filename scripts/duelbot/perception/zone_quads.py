@@ -43,7 +43,8 @@ class ZoneQuads:
         cv2.fillPoly(mask,[np.rint(grid).astype(np.int32)],1)
         return (mask!=0)&self.valid
 
-    def _quads(self, selected, visible, limit):
+    def fit_quads(self, selected, visible, limit):
+        """Fit up to limit quadrilaterals to the supported visible regions."""
         connected = cv2.morphologyEx(selected.astype(np.uint8),cv2.MORPH_CLOSE,np.ones((3,3),np.uint8))
         connected &= self.valid
         contours,_ = cv2.findContours(connected,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
@@ -132,8 +133,8 @@ class ZoneQuads:
         if end.sum()<35:
             return None
         visible = floor|end
-        goals = self._quads(goal,visible,1)
-        strips = tuple(self._quads(strip,visible,2))
+        goals = self.fit_quads(goal,visible,1)
+        strips = tuple(self.fit_quads(strip,visible,2))
         front = self._front_line(self._transitions(end,floor,inward),inward)
         if not goals:
             return ZoneFit(None,strips,front,None)
@@ -144,7 +145,7 @@ class ZoneQuads:
         entry = self._entry(quad,self._transitions(goal,floor,inward),shoulders,inward)
         return ZoneFit(quad,strips,front,entry)
 
-    def project_edges(self, points, camera, *, closed=True):
+    def project_edges(self, points, camera, *, closed=True, clip_to_grid=True):
         """Clip the visible ground edges before projecting them."""
         points = np.asarray(points)
         following = np.roll(points,-1,axis=0) if closed else points[1:]
@@ -152,11 +153,13 @@ class ZoneQuads:
                 round(1000*(self.x[-1]-self.x[0]))+1,round(1000*(self.y[-1]-self.y[0]))+1)
         output = []
         for a,b in zip(points[:len(following)],following,strict=True):
-            ok, lo, hi = cv2.clipLine(rect, tuple(np.rint(1000*a).astype(int)),
-                                      tuple(np.rint(1000*b).astype(int)))
-            if not ok:
-                continue
-            xy = np.linspace(lo,hi,9)/1000.
+            if clip_to_grid:
+                ok, lo, hi = cv2.clipLine(rect, tuple(np.rint(1000*a).astype(int)),
+                                          tuple(np.rint(1000*b).astype(int)))
+                if not ok:
+                    continue
+                a, b = np.asarray((lo, hi))/1000.
+            xy = np.linspace(a,b,9)
             xyz = np.column_stack((xy,np.zeros(len(xy))))
             rays = (xyz-camera.camera_origin)@camera.optical_to_car
             image, _ = cv2.projectPoints(rays,np.zeros(3),np.zeros(3),camera.intrinsics,camera.distortion)

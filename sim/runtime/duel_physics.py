@@ -81,7 +81,7 @@ class DuelPhysics(Physics):
                                       self.d.qvel[start:start+6])
             self.d.xfrc_applied[body,:3]=force
             self.d.xfrc_applied[body,5]=torque
-        mujoco.mj_step(self.m,self.d)
+        self._advance_physics()
         if not np.isfinite(self.d.qpos).all() or any(w.number for w in self.d.warning):
             raise RuntimeError("MuJoCo numerical warning")
         if not settling:

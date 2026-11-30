@@ -9,7 +9,8 @@ RADIUS_M = .31
 
 
 def orbit_command(disk, yaw, heading, pile_radius=None, direction=None, *,
-                  reference_radius=RADIUS_M, tangent_limit=.175, turn_limit=1.15):
+                  reference_radius=RADIUS_M, tangent_limit=.175, turn_limit=1.15,
+                  require_radius=True):
     radius = math.hypot(disk.forward, disk.lateral)
     bearing = math.atan2(disk.lateral, disk.forward)
     error = wrap(yaw + bearing - heading)
@@ -17,7 +18,7 @@ def orbit_command(disk, yaw, heading, pile_radius=None, direction=None, *,
     radial_tolerance = .038 if pile_radius is None else .05
     angular_tolerance = .09 if abs(heading) == math.pi / 2 else .115
     aimed = (abs(error) < angular_tolerance and abs(bearing) < .10
-             and abs(radius - reference) < radial_tolerance)
+             and (not require_radius or abs(radius - reference) < radial_tolerance))
     if aimed:
         return (0., 0., 0.), True
 

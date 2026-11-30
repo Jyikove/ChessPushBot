@@ -1,18 +1,111 @@
-"""Shared state-to-node layout for the SVG and the live simulation sidebar."""
+"""Render the English workflow with the exact active strategy phases."""
 from dataclasses import dataclass
 from html import escape
-from pathlib import Path
 import sys
 
 import cv2
 import numpy as np
 
-WIDTH = 336
-HEIGHT = 750
-INK = (234,242,252)
-MUTED = (159,177,200)
-BG = (13,22,36)
-ACCENT = ((92,226,201),(250,185,105))
+RED = (210, 42, 64)
+BLUE = (34, 100, 214)
+TEAM_COLORS = (RED, BLUE)
+TEAM_LABELS = ("RED", "BLUE")
+HIGHLIGHT_COLORS = ((255, 89, 111), (75, 154, 255))
+PURPLE = (191, 113, 255)
+CHART_BACKGROUND = (8, 9, 12)
+LIVE_LANES = (
+    ("Opening & Search", (
+        "OPENING_FORWARD", "OPENING_LEFT", "SCAN_HALF", "FACE_ZERO",
+        "ADVANCE", "SCAN_FULL", "APPROACH", "LEAVE_HOME",
+    )),
+    ("Orbit & Delivery", (
+        "ORBIT_HOME", ("ORBIT_SIDE", "SIDE_EXTRACT"), "SIDE_PUSH", "SIDE_RETREAT", "FACE_HOME",
+        "PUSH_BACK", ("PICK_UP", "PUSH_HOME"), ("BACK_UP", "RETREAT"),
+    )),
+    ("Exception Recovery", (
+        "RECOVER_SEARCH", "RECOVER_TURN", "RECOVER_ESCAPE",
+        "RECOVER_ENTRY", "RECOVER_PUSH", "RECOVER_CLEARANCE",
+    )),
+)
+
+_LIVE_SIZE = (1280, 832)
+_LEFT, _TOP, _CARD_WIDTH, _COLUMN_STEP = 24, 62, 392, 420
+_ROWS_HEIGHT, _ROW_GAP, _BRANCH_GAP = 750, 17, 16
+
+LIVE_NODES = {}
+for col, (_, rows) in enumerate(LIVE_LANES):
+    for row, slot in enumerate(rows):
+        states = slot if isinstance(slot, tuple) else (slot,)
+        width = (_CARD_WIDTH - _BRANCH_GAP * (len(states) - 1)) // len(states)
+        for branch, state in enumerate(states):
+            if state is not None:
+                LIVE_NODES[state] = (
+                    _LEFT + _COLUMN_STEP * col + branch * (width + _BRANCH_GAP),
+                    _TOP + _ROWS_HEIGHT * row // len(rows),
+                    width, _ROWS_HEIGHT // len(rows) - _ROW_GAP,
+                )
+
+_INK = (93, 122, 153)
+_CARD = (17, 23, 33)
+_LABEL = (232, 241, 250)
+_CAPTION = (170, 191, 212)
+_FONT = cv2.FONT_HERSHEY_SIMPLEX
+
+
+def phase_label(state):
+    return state.replace("_", " ").title()
+
+
+class LiveFlowchart:
+    def __init__(self, width, height):
+        self.scale = min(width / _LIVE_SIZE[0], height / _LIVE_SIZE[1])
+        self.chart_size = round(_LIVE_SIZE[0] * self.scale)
+        self.chart_height = round(_LIVE_SIZE[1] * self.scale)
+        self.left = (width - self.chart_size) // 2
+        self.top = (height - self.chart_height) // 2
+        artwork = np.full((_LIVE_SIZE[1], _LIVE_SIZE[0], 3), CHART_BACKGROUND, np.uint8)
+        for col, (title, _) in enumerate(LIVE_LANES):
+            cv2.putText(artwork, title, (_LEFT + _COLUMN_STEP * col, 43), _FONT,
+                        .87, _CAPTION, 2, cv2.LINE_AA)
+
+        for state, (x, y, w, h) in LIVE_NODES.items():
+            label = phase_label(state)
+            (text_w, text_h), _ = cv2.getTextSize(label, _FONT, .94, 2)
+            cv2.rectangle(artwork, (x, y), (x+w, y+h), _CARD, cv2.FILLED)
+            cv2.rectangle(artwork, (x, y), (x+w, y+h), _INK, 1, cv2.LINE_AA)
+            cv2.putText(artwork, label, (x+(w-text_w)//2, y+(h+text_h)//2), _FONT,
+                        .94, _LABEL, 2, cv2.LINE_AA)
+
+        self.base = np.full((height, width, 3), CHART_BACKGROUND, np.uint8)
+        self.base[self.top:self.top + self.chart_height, self.left:self.left + self.chart_size] = (
+            cv2.resize(artwork, (self.chart_size, self.chart_height), interpolation=cv2.INTER_AREA))
+        self._key, self._frame = None, None
+
+    def render(self, states, retries):
+        key = tuple((state, state == "ORBIT_HOME" and retry)
+                    for state, retry in zip(states, retries, strict=True))
+        if key == self._key:
+            return self._frame
+        canvas = self.base.copy()
+        active = {}
+        for (state, _), color in zip(key, HIGHLIGHT_COLORS, strict=True):
+            if state in LIVE_NODES:
+                active[state] = PURPLE if state in active else color
+        for state, color in active.items():
+            x, y, w, h = LIVE_NODES[state]
+            left = self.left + round(x * self.scale)
+            top = self.top + round(y * self.scale)
+            right = left + round(w * self.scale)
+            bottom = top + round(h * self.scale)
+            cv2.rectangle(canvas, (left - 2, top - 2), (right + 2, bottom + 2),
+                          color, 4, cv2.LINE_AA)
+        if ("ORBIT_HOME", True) in key:
+            x, y, _, h = LIVE_NODES["ORBIT_HOME"]
+            cv2.circle(canvas, (self.left + round((x + 19) * self.scale),
+                                self.top + round((y + h//2) * self.scale)),
+                       max(2, round(5 * self.scale)), _CAPTION, cv2.FILLED, cv2.LINE_AA)
+        self._key, self._frame = key, canvas
+        return canvas
 
 
 @dataclass(frozen=True)
@@ -29,13 +122,12 @@ NODES = {
     'approach': Node('Approach','接近并锁棋',('APPROACH',),(24,275,282,37)),
     'orbit': Node('Orbit home','绕后摆位',('ORBIT_HOME',),(24,344,130,37)),
     'side': Node('Orbit side','侧向摆位',('ORBIT_SIDE',),(176,344,130,37)),
-    'push': Node('Deliver','回家深推',('DEEP_PUSH',),(24,501,130,37)),
+    'push': Node('Deliver','回家深推',('PUSH_BACK','PUSH_HOME'),(24,501,130,37)),
     'side_push': Node('Side push','侧推与后撤',('SIDE_PUSH','SIDE_RETREAT'),(176,405,130,37)),
     'return': Node('Face home','调整回程航向',('FACE_HOME',),(176,466,130,37)),
     'retreat': Node('Retreat','撤退',('RETREAT',),(24,562,130,37)),
     'leave': Node('Leave zone','离开得分区',('LEAVE_HOME',),(24,623,130,37)),
 }
-INDEX = {state:key for key,node in NODES.items() for state in node.states}
 LINKS = (
     ((165,188),(165,213)), ((165,250),(165,275)),
     ((165,312),(165,328),(89,328),(89,344)),
@@ -46,60 +138,11 @@ LINKS = (
     ((24,642),(12,642),(12,231),(24,231)),
     ((306,425),(323,425),(323,230),(306,230)),
 )
-WAIT = {
-    'OPENING_FORWARD':'5 s advance', 'OPENING_LEFT':'yaw settles near +90 deg',
-    'SCAN_HALF':'target or half-turn', 'FACE_ZERO':'yaw settles near zero',
-    'ADVANCE':'target or 2 s advance', 'SCAN_FULL':'target or full turn',
-    'APPROACH':'range and bearing ready', 'ORBIT_HOME':'home alignment or retry',
-    'ORBIT_SIDE':'side alignment or retry', 'SIDE_PUSH':'exit, impact or timeout',
-    'SIDE_RETREAT':'0.65 s retreat', 'FACE_HOME':'home heading aligned',
-    'DEEP_PUSH':'IMU impact or timeout', 'RETREAT':'1.4 s retreat',
-    'LEAVE_HOME':'90 deg clear of home',
-}
 STAGES = (
     ('0–60 秒','积累己方分数','保持原选棋顺序，优先己方 10 分、5 分棋。'),
     ('60–95 秒','机会明确时抢分','对方棋已在对方得分区时，比较侧推抢分与回家送分的收益。'),
     ('95–120 秒','按剩余时间收尾','估计接近、摆位和推送用时，优先完成能赶在终场前的动作。'),
 )
-
-
-def _text(canvas, label, xy, size=.46, color=INK, thickness=1):
-    cv2.putText(canvas,label,xy,cv2.FONT_HERSHEY_SIMPLEX,size,color,thickness,cv2.LINE_AA)
-
-
-def sidebar(telemetry, strategy_ids):
-    active = [(side,identity,telemetry[side]) for side,identity in zip('AB',strategy_ids,strict=True)
-              if telemetry[side].get('overlay',{}).get('flowchart')]
-    canvas = np.full((HEIGHT,WIDTH,3),BG,np.uint8)
-    _text(canvas,'DECISION FLOW',(23,33),.68,INK,2)
-    cv2.line(canvas,(22,45),(313,45),(42,60,81),1,cv2.LINE_AA)
-    for i,(_,identity,item) in enumerate(active):
-        color=ACCENT[i]
-        overlay=item['overlay']
-        y=67+35*i
-        current=item['state']
-        cv2.circle(canvas,(27,y-4),4,color,-1,cv2.LINE_AA)
-        _text(canvas,f"{identity}   {current}    {overlay.get('clock_stage','')}",(39,y),.40,color)
-        details=WAIT.get(current,'')
-        if overlay.get('intent'):
-            details=f"{overlay['intent']}  {overlay['target_eta_s']:.1f}s  |  {details}"
-        _text(canvas,details,(39,y+17),.36,MUTED)
-    if not active:
-        _text(canvas,'Flow policy telemetry unavailable',(23,78),.43,MUTED)
-    for link in LINKS:
-        cv2.polylines(canvas,[np.array(link)],False,(64,85,110),1,cv2.LINE_AA)
-        cv2.arrowedLine(canvas,link[-2],link[-1],(64,85,110),1,cv2.LINE_AA,tipLength=.18)
-    for key,node in NODES.items():
-        x,y,w,h=node.rect
-        current=[i for i,(_,_,obj) in enumerate(active) if INDEX.get(obj['state'])==key]
-        color=ACCENT[current[0]] if current else (55,75,98)
-        cv2.rectangle(canvas,(x,y),(x+w,y+h),(31,61,69) if current else (21,33,52),-1)
-        cv2.rectangle(canvas,(x,y),(x+w,y+h),color,2 if current else 1,cv2.LINE_AA)
-        _text(canvas,node.label,(x+10,y+23),.43,INK if current else MUTED)
-        for j,i in enumerate(current):
-            cv2.circle(canvas,(x+w-12-10*j,y+18),3,ACCENT[i],-1,cv2.LINE_AA)
-    _text(canvas,'HIGHLIGHT FOLLOWS 10 Hz CONTROL',(23,718),.39,MUTED)
-    return canvas
 
 
 def write_svg(path):

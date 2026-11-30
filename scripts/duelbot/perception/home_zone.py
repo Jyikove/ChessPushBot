@@ -123,12 +123,20 @@ class HomeZoneVision(OrbitVision):
         self.previous_inside = tuple(detected)
         self.previous_heading = self.heading
 
-    def inspect(self, image, team, *, debug=False, wide_detection=False, fill_own_goal=False):
+    def inspect(self, image, team, *, debug=False, wide_detection=False, fill_own_goal=False,
+                start_yaw=None):
         baseline = super().inspect(image, team, debug=debug, wide_detection=wide_detection,
-                                   fill_own_goal=fill_own_goal)
+                                   fill_own_goal=fill_own_goal, start_yaw=start_yaw)
         labels, (scale, left, top, _, _) = self._predict(image)
         uv = (self.floor_uv * scale + (left, top)).astype(np.float32) / 4.
         projection = cv2.remap(labels, uv, None, cv2.INTER_NEAREST)
+        self.home_strip_ahead = self._start_strip_ahead(projection == START_LABEL[team])
+        rival = "B" if team == "A" else "A"
+        if conflict := self.conflicting_region(baseline[1].get(team), {
+            "start_strip": projection == START_LABEL[team],
+            "opponent_score_zone": projection == GOAL_LABEL[rival],
+        }, "segmentation"):
+            self.goal_contradiction = conflict
         visible = ((projection == GOAL_LABEL[team]) & self.valid).astype(np.uint8)
         _, components, stats, _ = cv2.connectedComponentsWithStats(visible)
         if len(stats) > 1:

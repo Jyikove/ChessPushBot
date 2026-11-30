@@ -1,4 +1,5 @@
 """Select targets using current camera measurements."""
+from math import cos, sin
 from statistics import median
 
 
@@ -41,20 +42,20 @@ def opening_target(disks, team, own_goal=()):
         {10: 2, 5: 1}.get(disk.points, 0), disk.forward, -abs(disk.lateral)))
 
 
-def return_pickup(disks, team, home_disks=()):
-    """Choose a lateral nudge that keeps the current load within the plate."""
-    load = [d.lateral for d in disks if d.team in (team, None) and .17 <= d.forward <= .28
-            and abs(d.lateral) <= .13]
-    candidates = [d for d in disks if d.team == team and d not in home_disks
+def easternmost_target(disks, yaw_from_start):
+    """Compare east offsets in the team's frame, with east pointing away from home."""
+    forward_east, left_east = cos(yaw_from_start), -sin(yaw_from_start)
+    return max(disks, default=None,
+               key=lambda disk: forward_east * disk.forward + left_east * disk.lateral)
+
+
+def return_pickup(disks, home_disks=()):
+    """Choose a lateral command from the visible pieces ahead of the pusher."""
+    candidates = [d for d in disks if d not in home_disks
                   and .28 < d.forward <= .64 and abs(d.lateral) <= .20]
     if not candidates:
         return 0., 0
-    # Preserve room for the visible load before expanding to the next cluster.
-    low = max(-.088, max(load, default=0.) - .128)
-    high = min(.088, min(load, default=0.) + .128)
-    if low > high:
-        return 0., 0
-    lanes = {min(high, max(low, offset)) for offset in [0., *(d.lateral for d in candidates)]}
+    lanes = {min(.088, max(-.088, offset)) for offset in [0., *(d.lateral for d in candidates)]}
     choices = [(lane, [d for d in candidates if abs(d.lateral - lane) <= .12]) for lane in lanes]
     best, group = max(choices, key=lambda choice: (
         len(choice[1]), sum(d.points or 1 for d in choice[1]), -abs(choice[0])))

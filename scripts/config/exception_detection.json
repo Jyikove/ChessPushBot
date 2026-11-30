@@ -1,0 +1,133 @@
+{
+  "reactive": {
+    "states": {
+      "INITIALIZE": [8.0, "first_valid_sensor_frame"],
+      "TURN_CENTER": [4.0, "opening_heading_stable"],
+      "SEARCH_PIECE": [8.0, "target_visible"],
+      "APPROACH_PIECE": [8.0, "piece_in_lower_capture_region"],
+      "VERIFY_CAPTURE": [3.0, "capture_decided"],
+      "TURN_HOME": [5.0, "home_heading_in_tolerance"],
+      "FIND_SCORE_ZONE": [10.0, "score_entry_detected"],
+      "RETURN_COLLECT_PIECE": [9.0, "return_piece_in_lower_capture_region"],
+      "RETURN_VERIFY_CAPTURE": [3.0, "return_capture_decided"],
+      "ALIGN_SCORE_ZONE": [6.0, "score_entry_aligned"],
+      "PUSH_PIECES": [5.0, "forward_obstruction_confirmed"],
+      "RETREAT": [2.525, "visual_pusher_clearance"],
+      "TURN_SEARCH": [5.0, "search_heading_recovered"],
+      "STALL_ESCAPE": [1.0, "escape_manoeuvre_finished"],
+      "SF": [1.0, "runtime_shutdown"]
+    },
+    "actions": {
+      "collect_outbound": [14.0, "outbound_capture_resolved"],
+      "return_to_zone": [18.0, "score_entry_aligned"]
+    },
+    "names": {
+      "states": {
+        "TURN_CENTER": "TURN_TIMEOUT",
+        "TURN_HOME": "TURN_TIMEOUT",
+        "TURN_SEARCH": "TURN_TIMEOUT",
+        "SEARCH_PIECE": "SEARCH_TIMEOUT",
+        "APPROACH_PIECE": "APPROACH_TIMEOUT",
+        "FIND_SCORE_ZONE": "SCORE_ZONE_SEARCH_TIMEOUT",
+        "ALIGN_SCORE_ZONE": "SCORE_ZONE_SEARCH_TIMEOUT",
+        "PUSH_PIECES": "PUSH_TIMEOUT",
+        "RETREAT": "RETREAT_CLEARANCE_TIMEOUT"
+      },
+      "actions": {
+        "collect_outbound": "SEARCH_TIMEOUT",
+        "return_to_zone": "SCORE_ZONE_SEARCH_TIMEOUT"
+      }
+    }
+  },
+  "flow": {
+    "states": {
+      "opening_forward": [6.0, "opening_drive_complete"],
+      "opening_left": [5.0, "opening_heading_reached"],
+      "leave_home": [4.0, "quarter_turn_complete"],
+      "scan_half": [5.0, "target_found_or_half_turn_complete"],
+      "scan_full": [7.0, "target_found_or_full_turn_complete"],
+      "face_zero": [5.0, "search_heading_reached"],
+      "advance": [3.0, "search_advance_complete"],
+      "approach": [8.0, "orbit_started"],
+      "orbit_home": [16.0, "rear_orbit_aligned"],
+      "orbit_side": [16.0, "side_orbit_aligned"],
+      "side_extract": [10.0, "piece_clear_of_wall_or_zone"],
+      "side_push": [4.0, "side_push_complete"],
+      "side_retreat": [1.5, "side_retreat_complete"],
+      "face_home": [5.0, "home_heading_reached"],
+      "push_back": [14.0, "entrance_confirmed_or_delivery_interrupted"],
+      "pick_up": [14.0, "pickup_candidates_cleared_or_entry_approached"],
+      "push_home": [14.0, "delivery_completed"],
+      "back_up": [1.1, "back_up_complete"],
+      "retreat": [2.5, "retreat_complete"],
+      "recover_search": [1.0, "recovery_evidence_or_end"],
+      "recover_turn": [1.45, "recovery_evidence_or_end"],
+      "recover_escape": [1.2, "recovery_evidence_or_end"],
+      "recover_entry": [2.2, "recovery_evidence_or_end"],
+      "recover_push": [2.3000000000000003, "recovery_evidence_or_end"],
+      "recover_clearance": [1.4, "recovery_evidence_or_end"]
+    },
+    "actions": {
+      "seek_and_approach_piece": [15.0, "orbit_started"],
+      "orbit_piece": [16.0, "orbit_aligned"],
+      "deliver_home": [18.0, "delivery_completed"],
+      "opening": [11.0, "opening_completed"],
+      "side_delivery": [7.5, "sidestep_completed"]
+    },
+    "evidence": {
+      "failed_attempts": 3,
+      "confirm_frames": 2,
+      "turn_reversal_deadband_deg": 2.0,
+      "turn_reversals": 3,
+      "min_progress_m_s": 0.025,
+      "no_progress_s": 1.5,
+      "opening_evidence_s": 3.5,
+      "opening_min_m": 0.15,
+      "score_zone_search_s": 10.0,
+      "retreat_clearance_m": 0.26,
+      "wall_push_s": 2.0,
+      "wall_near_m": 0.28,
+      "wall_observation_hold_s": 0.45,
+      "wall_impact_min_m_s2": 3.0,
+      "wall_stall_near_m": 0.26,
+      "wall_stall_context_s": 3.2,
+      "wall_stall_range_change_m": 0.015,
+      "wall_stall_yaw_change_rad": 0.16
+    },
+    "names": {
+      "states": {
+        "opening_left": "TURN_TIMEOUT",
+        "face_zero": "TURN_TIMEOUT",
+        "face_home": "TURN_TIMEOUT",
+        "approach": "APPROACH_TIMEOUT",
+        "orbit_home": "ORBIT_TIMEOUT",
+        "orbit_side": "ORBIT_TIMEOUT",
+        "side_extract": "SIDE_EXTRACT_TIMEOUT",
+        "push_back": "PUSH_TIMEOUT",
+        "pick_up": "PUSH_TIMEOUT",
+        "push_home": "PUSH_TIMEOUT",
+        "side_push": "PUSH_TIMEOUT",
+        "retreat": "RETREAT_CLEARANCE_TIMEOUT"
+      },
+      "actions": {
+        "seek_and_approach_piece": "SEARCH_TIMEOUT",
+        "orbit_piece": "ORBIT_TIMEOUT",
+        "deliver_home": "SCORE_ZONE_SEARCH_TIMEOUT"
+      }
+    },
+    "recovery": {
+      "enabled": ["WALL_PUSH_BLOCKED", "RETREAT_CLEARANCE_TIMEOUT", "TARGET_RELOCK_LOOP"],
+      "durations_s": {
+        "recover_search": 0.8,
+        "recover_turn": 1.25,
+        "recover_escape": 1.0,
+        "recover_entry": 2.0,
+        "recover_push": 2.1,
+        "recover_clearance": 1.2
+      },
+      "push_backoff_s": 0.5,
+      "clearance_m": 0.26,
+      "escape_progress_m": 0.045
+    }
+  }
+}

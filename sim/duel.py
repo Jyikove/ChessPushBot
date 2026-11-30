@@ -21,7 +21,7 @@ sys.path.insert(0,str(SIM/"runtime"))
 from core import validate_action
 from duel_physics import CAMERA_STEPS, CONTROL_STEPS, HZ, HEADINGS, STARTS, DuelPhysics
 from field_spec import FIELD_DEPTH_M, FIELD_WIDTH_M, bounds
-from flowchart import WIDTH as FLOW_WIDTH, sidebar as flow_sidebar
+from duel_video import DuelVideo, HEIGHT as VIDEO_HEIGHT, WIDTH as VIDEO_WIDTH
 from room_appearance import PRESETS
 from shape_runtime import Detector,postprocess,prepare
 from video_settings import VIDEO_FPS
@@ -105,97 +105,6 @@ def encode(image):
     return base64.b64encode(png).decode("ascii")
 
 
-def panel(images,overview,t,points,env,labels,strategy_ids,telemetry):
-    top=np.concatenate([cv2.resize(im,(480,360)) for im in images],axis=1)
-    canvas=np.zeros((750,960,3),dtype=np.uint8)
-    canvas[:360]=top
-    canvas[360:720,240:720]=cv2.resize(overview,(480,360))
-    camera=env.m.camera("overview").id
-    rotation=env.d.cam_xmat[camera].reshape(3,3)
-    focal=180./np.tan(np.deg2rad(env.m.cam_fovy[camera])/2)
-    strategy_scores={}
-    for slot,(x,side,field_color,color) in enumerate(
-            ((12,"A","RED",(245,70,75)),(492,"B","WHITE",(232,241,248)))):
-        strategy_id=strategy_ids[slot]
-        strategy_scores[strategy_id]=points[side]["points"]
-        status=telemetry[side]
-        for detection in status["yolo"]:
-            a,b,c,d=(int(round(value*.75)) for value in detection["box"])
-            a+=480*slot
-            c+=480*slot
-            cv2.rectangle(canvas,(a,b),(c,d),(80,235,140),1)
-            cv2.putText(canvas,f'{detection["confidence"]:.2f}',(a,max(13,b-3)),0,.34,
-                        (80,235,140),1,cv2.LINE_AA)
-        overlay=status.get("overlay",{})
-        offset=np.array([480*slot,0])
-        for name,mark in (("goal",(75,200,255)),("start",(245,184,66)),
-                          ("away_goal",(220,125,250))):
-            for line in overlay.get(name,[]):
-                corners=np.rint(np.asarray(line)*.75+offset).astype(np.int32)
-                cv2.polylines(canvas,[corners],True,(20,24,28),4,cv2.LINE_AA)
-                cv2.polylines(canvas,[corners],True,mark,2,cv2.LINE_AA)
-        if entry := overlay.get("entry_line"):
-            endpoints=np.rint(np.asarray(entry)*.75+offset).astype(np.int32)
-            mark=(145,255,100)
-            cv2.polylines(canvas,[endpoints],False,(20,24,28),4,cv2.LINE_AA)
-            cv2.polylines(canvas,[endpoints],False,mark,3 if overlay.get("entry_used") else 2,cv2.LINE_AA)
-        target=overlay.get("target")
-        if target is not None:
-            px,py=np.rint(np.asarray(target["pixel"])*.75+offset).astype(int)
-            cv2.circle(canvas,(px,py),12,(245,78,164),2,cv2.LINE_AA)
-            rank=target["points"] if target["points"] is not None else "?"
-            cv2.putText(canvas,f"LOCK {rank}",(max(x,min(px+12,x+360)),max(74,py-8)),0,.44,
-                        (245,78,164),1,cv2.LINE_AA)
-        if overlay.get("pile_orbit"):
-            cv2.rectangle(canvas,(x-4,62),(x+145,82),(22,26,31),-1)
-            cv2.putText(canvas,"PILE -> ORBIT",(x,77),0,.46,(245,184,66),1,cv2.LINE_AA)
-        if overlay.get("return_pickup"):
-            cv2.rectangle(canvas,(x-4,62),(x+154,82),(22,26,31),-1)
-            cv2.putText(canvas,f"JOIN CAND. {overlay['return_pickup']}",(x,77),0,.46,
-                        (80,235,140),1,cv2.LINE_AA)
-        direction=overlay.get("orbit_direction")
-        if direction is not None:
-            label={1:"ARC CCW",-1:"ARC CW","upper":"SIDE +90","lower":"SIDE -90"}[direction]
-            cv2.rectangle(canvas,(x+160,62),(x+270,82),(22,26,31),-1)
-            cv2.putText(canvas,label,(x+164,77),0,.46,(80,235,140),1,cv2.LINE_AA)
-        if overlay.get("raid"):
-            cv2.rectangle(canvas,(x+279,62),(x+338,82),(22,26,31),-1)
-            cv2.putText(canvas,"RAID",(x+284,77),0,.46,(245,184,66),1,cv2.LINE_AA)
-        push=overlay.get("push_result")
-        if push is not None:
-            label=(f"IMU IMPACT {push['accel_x_m_s2']:+.2f} m/s2"
-                   if push["reason"]=="accel_falling_edge" else "PUSH TIMEOUT")
-            cv2.rectangle(canvas,(x-4,62),(x+190,82),(22,26,31),-1)
-            cv2.putText(canvas,label,(x,77),0,.46,(80,235,140),1,cv2.LINE_AA)
-        cv2.rectangle(canvas,(x-4,7),(x+439,56),(22,26,31),-1)
-        cv2.putText(canvas,f"STRATEGY {strategy_id} | {field_color} | {labels[slot]}",
-                    (x,27),0,.55,color,1,cv2.LINE_AA)
-        cv2.putText(canvas,f'{status["state"]}   YAW {status["heading_deg"]:+.1f} deg   YOLO {len(status["yolo"])}',
-                    (x,48),0,.45,(220,230,236),1,cv2.LINE_AA)
-        point=(env.d.xpos[env.cars[slot]]-env.d.cam_xpos[camera])@rotation
-        depth=-point[2]
-        px=int(np.clip(480+focal*point[0]/depth,256,704))
-        py=int(np.clip(540-focal*point[1]/depth,375,705))
-        cv2.circle(canvas,(px,py),14,(22,26,31),-1,cv2.LINE_AA)
-        cv2.circle(canvas,(px,py),13,color,2,cv2.LINE_AA)
-        angle=np.deg2rad(status["heading_deg"])
-        cv2.arrowedLine(canvas,(px,py),(px+int(29*np.cos(angle)),py-int(29*np.sin(angle))),
-                        color,2,cv2.LINE_AA,tipLength=.29)
-        cv2.circle(canvas,(px,py),9,(22,26,31),-1,cv2.LINE_AA)
-        label_width=cv2.getTextSize(strategy_id,0,.36,1)[0][0]
-        cv2.putText(canvas,strategy_id,(px-label_width//2,py+4),0,.36,color,1,cv2.LINE_AA)
-    first,second=sorted(strategy_scores)
-    cv2.putText(canvas,f"{t:05.1f} s    {first} {strategy_scores[first]} : {strategy_scores[second]} {second}",
-                (185,742),0,.65,(242,242,242),1,cv2.LINE_AA)
-    if any("overlay" in entry for entry in telemetry.values()):
-        for i,(label,color) in enumerate((("SCORE ZONE",(75,200,255)),("START STRIP",(245,184,66)),
-                                          ("HOME ENTRY",(145,255,100)),("LOCKED DISK",(245,78,164)))):
-            cv2.line(canvas,(16,391+i*30),(38,391+i*30),color,2,cv2.LINE_AA)
-            cv2.putText(canvas,label,(46,396+i*30),0,.47,color,1,cv2.LINE_AA)
-    combined=np.concatenate((canvas,flow_sidebar(telemetry,strategy_ids)),axis=1)
-    return np.ascontiguousarray(combined[:,:,::-1])
-
-
 def play(args, policies, strategy_ids, name, report, videos, camera):
     directory=report/name
     directory.mkdir()
@@ -208,7 +117,8 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
             def record_motion():
                 poses=[env.d.xpos[body,:2].tolist()+[env.sensor_packet(i)["yaw_from_start_rad"]]
                        for i,body in enumerate(env.cars)]
-                motion_trace.write(json.dumps(dict(t=env.time,reset_id=env.epoch,poses=poses))+"\n")
+                motion_trace.write(json.dumps(dict(t=env.time,reset_id=env.epoch,poses=poses,
+                                                   cars_touching=env.contact))+"\n")
             workers=[]
             for side, policy in zip("AB",policies,strict=True):
                 log=stack.enter_context((directory/f"strategy_{side}.log").open("w"))
@@ -229,15 +139,17 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                     faults[side]=dict(time_s=env.time,error=str(error))
             encoder=None
             detector=None
+            composition=None
             video_frames=0
             video_step=HZ//VIDEO_FPS
             assert HZ%VIDEO_FPS==0
             if args.video:
+                composition=DuelVideo(env)
                 detector=Detector(SIM/"resources/detector",(416,320),threads=1)
                 telemetry_trace=stack.enter_context((directory/"video_telemetry.jsonl").open("w"))
                 videos.mkdir(parents=True,exist_ok=True)
                 encoder=stack.enter_context(subprocess.Popen([
-                    "ffmpeg","-loglevel","error","-f","rawvideo","-pix_fmt","bgr24","-s",f"{960+FLOW_WIDTH}x750","-r",str(VIDEO_FPS),
+                    "ffmpeg","-loglevel","error","-f","rawvideo","-pix_fmt","bgr24","-s",f"{VIDEO_WIDTH}x{VIDEO_HEIGHT}","-r",str(VIDEO_FPS),
                     "-i","-","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p",
                     "-movflags","+faststart",
                     str(videos/f"{name}.mp4")],stdin=subprocess.PIPE))
@@ -246,8 +158,8 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
             def record_video():
                 nonlocal video_frames
                 if env.steps%video_step==0:
-                    frame=panel(video_images,env.render(True),env.time,video_points,
-                                env,[p.stem for p in policies],strategy_ids,telemetry)
+                    frame=composition.frame(video_images,env.render(True),env.scoreboard(),
+                                            env,telemetry,video_frames)
                     encoder.stdin.write(frame.tobytes())
                     video_frames+=1
 
@@ -259,6 +171,8 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                     if side not in faults:
                         worker.send(env.sensor_packet(slot,encode(images[slot]) if fresh else None))
                 actions,states,overlays=[],[],[]
+                exceptions={}
+                recovery={}
                 for side,worker in zip("AB",workers,strict=True):
                     action={"motor_pwm":[0]*4}
                     state="FAULT"
@@ -270,38 +184,49 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                             state=candidate["state"]
                             action=candidate["action"]
                             overlay=candidate.get("overlay")
+                            if reports := candidate.get("exceptions"):
+                                exceptions[side]=reports
+                            if decisions := candidate.get("recovery"):
+                                recovery[side]=decisions
                         except (ValueError,RuntimeError,KeyError,TypeError) as error:
                             faults[side]=dict(time_s=env.time,error=str(error))
                     actions.append(action)
                     states.append(state)
                     overlays.append(overlay)
-                trace.write(json.dumps(dict(t=env.time,reset_id=env.epoch,actions=actions))+"\n")
+                control_record=dict(t=env.time,reset_id=env.epoch,actions=actions,states=dict(zip("AB",states)))
+                if exceptions:
+                    control_record["exceptions"]=exceptions
+                if recovery:
+                    control_record["recovery"]=recovery
+                trace.write(json.dumps(control_record)+"\n")
                 if fresh:
                     points=env.scoreboard()
                     score_trace.write(json.dumps(dict(t=env.time,score={s:points[s]["points"] for s in "AB"},
                                                       pieces={s:[p["instance_id"] for p in points[s]["pieces"]] for s in "AB"}))+"\n")
                     if encoder:
-                        video_images,video_points=images,points
+                        video_images=images
                         telemetry={}
                         for slot,(side,image,state) in enumerate(zip("AB",images,states,strict=True)):
                             mat,transform=prepare(image[:,:,::-1],(416,320))
                             raw,_=detector.forward(mat)
                             heading=env.sensor_packet(slot)["yaw_from_start_rad"]+HEADINGS[side]
+                            speed,accel=composition.kinematics(env,slot)
                             telemetry[side]=dict(state=state,heading_deg=(np.rad2deg(heading)+180)%360-180,
+                                                 speed_m_s=speed,longitudinal_accel_m_s2=accel,
                                                  yolo=postprocess(raw,transform))
                             if overlays[slot] is not None:
                                 telemetry[side]["overlay"]=overlays[slot]
                         telemetry_trace.write(json.dumps(dict(t=env.time,**telemetry))+"\n")
                 if encoder:
-                    for side,state,overlay in zip("AB",states,overlays,strict=True):
+                    for slot,(side,state,overlay) in enumerate(zip("AB",states,overlays,strict=True)):
                         telemetry[side]["state"]=state
-                        if overlay is not None:
-                            camera_overlay=telemetry[side].setdefault("overlay",{})
-                            for key in ("flowchart","clock_stage","intent","target_eta_s"):
-                                if key in overlay:
-                                    camera_overlay[key]=overlay[key]
-                                else:
-                                    camera_overlay.pop(key,None)
+                        heading=env.sensor_packet(slot)["yaw_from_start_rad"]+HEADINGS[side]
+                        telemetry[side]["heading_deg"]=(np.rad2deg(heading)+180)%360-180
+                        telemetry[side].setdefault("overlay",{})["orbit_retry"]=bool(
+                            overlay and overlay.get("orbit_retry"))
+                    first_frame=(env.steps+video_step-1)//video_step
+                    for side,reports in exceptions.items():
+                        composition.alerts.add(side,reports,first_frame)
                     record_video()
                 env.controls(actions,after_substep=record_video if encoder else None)
                 if (tick+1)%300==0:

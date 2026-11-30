@@ -5,8 +5,10 @@ import unittest
 import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"runtime"))
+from field_spec import FIELD_DEPTH_M, bounds
 from match_referee import FIELD_WIDTH_M, GOAL_INTERIORS, WALL_CONTACT_TOLERANCE_M, score
-from piece_spec import PIECES, RADIUS_M
+from piece_spec import PIECES, RADIUS_M, RANDOM_PAIR_GAP_M, WALL_GAP_M
+from referee import sample_solo_layout
 
 
 class MatchRefereeTest(unittest.TestCase):
@@ -45,3 +47,21 @@ class MatchRefereeTest(unittest.TestCase):
         self.pos[1,0] += WALL_CONTACT_TOLERANCE_M
         result=score(self.pos,self.axes,self.floor)
         self.assertEqual((result["A"]["points"],result["B"]["points"]),(0,0))
+
+    def test_solo_layout_clears_home_strip_and_reproduces_the_seed(self):
+        for side, other in (("A", "B"), ("B", "A")):
+            with self.subTest(side=side):
+                layout = sample_solo_layout(77, side)
+                xy = layout[:, :2]
+                self.assertEqual(layout.shape, (32, 3))
+                np.testing.assert_array_equal(layout, sample_solo_layout(77, side))
+                edge = RADIUS_M + WALL_GAP_M
+                self.assertTrue(np.all(xy >= edge))
+                self.assertTrue(np.all(xy <= np.array((FIELD_WIDTH_M, FIELD_DEPTH_M))-edge))
+                x0, _, x1, _ = bounds(f"side_{side}")
+                self.assertTrue(np.all((xy[:, 0]+RADIUS_M < x0) | (xy[:, 0]-RADIUS_M > x1)))
+                other_x0, _, other_x1, _ = bounds(f"side_{other}")
+                self.assertTrue(np.any((xy[:, 0] >= other_x0) & (xy[:, 0] <= other_x1)))
+                delta = xy[:, None, :] - xy[None, :, :]
+                self.assertTrue(np.all(np.linalg.norm(delta, axis=2)[np.triu_indices(32, 1)]
+                                       >= 2*RADIUS_M + RANDOM_PAIR_GAP_M))

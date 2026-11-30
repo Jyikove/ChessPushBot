@@ -1,6 +1,6 @@
 """Private evaluator. Never imported by policy worker. Exact cylinder support for convex polygons."""
 import numpy as np
-from field_spec import FIELD_WIDTH_M, FIELD_DEPTH_M, bounds
+from field_spec import FIELD_WIDTH_M, FIELD_DEPTH_M, bounds, center, polygon
 from piece_spec import HALF_HEIGHT_M, RADIUS_M, RANDOM_PAIR_GAP_M, SPAWN_Z_M, WALL_GAP_M
 
 def polygon_planes(poly):
@@ -71,6 +71,11 @@ def sample_layout(seed,goals,n=32,car=(1.5,1.0)):
         pts.append([*p,SPAWN_Z_M])
         if len(pts)==n:return np.array(pts)
     raise RuntimeError('layout rejection exhausted')
+
+
+def sample_solo_layout(seed, side="A", n=32):
+    """Place pieces across the field, keeping the whole home strip clear."""
+    return sample_layout(seed, (polygon(f"side_{side}"),), n=n, car=center(f"start_{side}"))
 
 
 def sample_central_layout(seed, n=32, gap=.003):

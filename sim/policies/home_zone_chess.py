@@ -30,6 +30,7 @@ class Policy(FlowPolicy):
         return self.vision.confirmed if self.learned else super()._home_excluded()
 
     def _home_alignment(self, lateral):
+        lateral = super()._home_alignment(lateral)
         if not self.learned or self.vision.entry is None or not self.home_near:
             return lateral
         forward, center = self.vision.entry
@@ -37,6 +38,8 @@ class Policy(FlowPolicy):
             return lateral
         # The existing return-pickup behavior has priority outside the entry.
         self.entry_used = True
+        if self.phase == "push_home":
+            return self._center_home(center)
         return max(-.085, min(.085, .65*center))
 
     def act(self, obs):
