@@ -182,7 +182,7 @@ class ExceptionMonitor:
                     name = signal or self.profile.get("names", {}).get(group, {}).get(scope.name)
                     if name == "SCORE_ZONE_SEARCH_TIMEOUT" and evidence and evidence.get("entrance_confirmed"):
                         name = None
-                    if name == "SEARCH_TIMEOUT" and scope is not state and state.name in ("approach", "APPROACH_PIECE"):
+                    if name == "SEARCH_TIMEOUT" and scope is not state and state.name in ("approach_target", "APPROACH_PIECE"):
                         evidence = dict(evidence or {}, milestone="target_locked_waiting_for_next_phase")
                     self.reports.put(ExceptionReport(
                         signal or scope.code, scope.name, scope.instance_id, state.name, state.instance_id,

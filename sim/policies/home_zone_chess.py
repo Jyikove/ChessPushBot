@@ -6,7 +6,8 @@ import sys
 import cv2
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+SIM = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(SIM), str(SIM.parent / "scripts")]
 
 from duelbot.perception.home_zone import HomeZoneVision
 from duelbot.planning.flow_policy import Policy as FlowPolicy
@@ -16,8 +17,6 @@ from duelbot.settings import HOME_HEADING
 class Policy(FlowPolicy):
     def __init__(self, setup):
         super().__init__(setup)
-        if model := setup.get("home_zone_model"):
-            self.vision = HomeZoneVision(setup["camera"], model)
         self.learned = isinstance(self.vision, HomeZoneVision)
         self.excluded = ()
         self.entry_used = False
@@ -36,9 +35,8 @@ class Policy(FlowPolicy):
         forward, center = self.vision.entry
         if not .20 <= forward <= .68 or cos(self.current_yaw-HOME_HEADING) < .94:
             return lateral
-        # The existing return-pickup behavior has priority outside the entry.
         self.entry_used = True
-        if self.phase == "push_home":
+        if self.phase == "push_into_goal":
             return self._center_home(center)
         return max(-.085, min(.085, .65*center))
 
@@ -52,7 +50,7 @@ class Policy(FlowPolicy):
     def video_overlay(self):
         overlay = super().video_overlay()
         overlay["excluded"] = [disk.pixel for disk in self.excluded]
-        overlay["entry_used"] = self.entry_used and not overlay.get("return_pickup")
+        overlay["entry_used"] = self.entry_used
         if not self.learned and self.stamp is not None and self.team in self.goals:
             # The original color system estimates a near-edge distance and
             # center. Show its visible entrance support for comparison.

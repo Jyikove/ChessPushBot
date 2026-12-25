@@ -13,7 +13,7 @@ SIM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM / "runtime"))
 
 from duel_video import DisplayMotion, DuelVideo, ExceptionBanners, PANEL_H, PANEL_W, draw_camera
-from flowchart import CHART_BACKGROUND, HIGHLIGHT_COLORS, LIVE_NODES, PURPLE, TEAM_COLORS, LiveFlowchart
+from flowchart import CHART_BACKGROUND, HIGHLIGHT_COLORS, LIVE_NODES, PURPLE, TEAM_COLORS, LiveFlowchart, displayed_phase
 from video_settings import VIDEO_FPS
 
 
@@ -40,21 +40,35 @@ class DuelVideoTest(unittest.TestCase):
 
     def test_shared_english_node_is_purple_and_separate_nodes_keep_team_colors(self):
         flow = LiveFlowchart(PANEL_W, PANEL_H)
-        chart = flow.render(("APPROACH", "APPROACH"), (False, False))
+        chart = flow.render(("APPROACH_TARGET", "APPROACH_TARGET"), (False, False))
         self.assertTrue(np.any(np.all(chart == PURPLE, axis=-1)))
-        separate = flow.render(("APPROACH", "ORBIT_HOME"), (False, False))
+        separate = flow.render(("APPROACH_TARGET", "ORBIT_BEHIND_PIECE"), (False, False))
         for color in HIGHLIGHT_COLORS:
             self.assertFalse(np.any(np.all(chart == color, axis=-1)))
             self.assertTrue(np.any(np.all(separate == color, axis=-1)))
-        opening = flow.render(("OPENING_FORWARD", "OPENING_LEFT"), (False, False))
+        opening = flow.render(("DRIVE_FROM_START", "TURN_LEFT_90"), (False, False))
         self.assertTrue(all(np.any(np.all(opening == color, axis=-1)) for color in HIGHLIGHT_COLORS))
         self.assertEqual(tuple(opening[0, 0]), CHART_BACKGROUND)
 
-    def test_every_strategy_phase_has_a_distinct_live_flowchart_node(self):
+    def test_every_enabled_strategy_phase_has_a_distinct_live_flowchart_node(self):
         settings = SIM.parent / "scripts/config/exception_detection.json"
-        phases = json.loads(settings.read_text())["flow"]["states"]
+        flow = json.loads(settings.read_text())["flow"]
+        phases = set(flow["states"]) | {"break_deadlock", "recheck_goal_entry", "reverse_to_retry"}
         self.assertEqual(set(LIVE_NODES), {phase.upper() for phase in phases})
         self.assertEqual(len(set(LIVE_NODES.values())), len(phases))
+
+    def test_vehicle_recovery_display_overrides_parent_without_changing_it(self):
+        tick = {"state": "PUSH_TOWARD_GOAL", "overlay": {"recovery_phase": "RECHECK_GOAL_ENTRY"}}
+        self.assertEqual(displayed_phase(tick), "RECHECK_GOAL_ENTRY")
+        self.assertEqual(tick["state"], "PUSH_TOWARD_GOAL")
+
+    def test_previous_phase_names_and_recovery_overlays_remain_readable(self):
+        self.assertEqual(displayed_phase({"state": "PUSH_BACK"}), "PUSH_TOWARD_GOAL")
+        self.assertEqual(displayed_phase({"state": "PUSH_HOME"}), "PUSH_INTO_GOAL")
+        self.assertEqual(displayed_phase({"state": "ORBIT_HOME", "overlay": {
+            "vehicle_recovery_phase": "RECOVER_VEHICLE"}}), "BREAK_DEADLOCK")
+        self.assertEqual(displayed_phase({"state": "ORBIT_BEHIND_PIECE", "overlay": {
+            "recovery_phase": "REVERSE_TO_RETRY"}}), "REVERSE_TO_RETRY")
 
     def test_camera_fills_both_edges_and_keeps_the_bottom_of_the_sensor_frame(self):
         image = np.full((480, 640, 3), 125, dtype=np.uint8)

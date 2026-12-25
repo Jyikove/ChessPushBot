@@ -14,7 +14,7 @@ from camera_alignment_adapter import warp
 from piece_spec import PIECES
 
 INPUT_WIDTH, CONTENT_HEIGHT, TOP_PAD = 416, 312, 4
-ROI = (0.10, 0.50, 0.90, 0.90)
+ROI = (0.05, 0.50, 0.95, 0.90)
 MIN_IOU = 0.50
 UNKNOWN = "UNKNOWN"
 

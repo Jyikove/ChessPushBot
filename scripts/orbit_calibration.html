@@ -1,0 +1,134 @@
+<style>
+.orbit-nav,#orbit-page a {color:#a9d6f2;font-size:13px}
+#orbit-page {display:none}
+body.orbit main {display:block;max-width:1040px;height:auto;margin:auto}
+body.orbit main>section:not(#orbit-page) {display:none}
+body.orbit #orbit-page {display:block;padding:clamp(16px,3vw,32px)}
+#orbit-page header,#orbit-page label,#orbit-page footer {display:flex;align-items:center;justify-content:space-between;gap:12px}
+#orbit-page header {margin-bottom:16px}
+.orbit-columns {display:grid;grid-template-columns:1fr 1fr;gap:20px}
+#orbit-page fieldset,.orbit-plot {border:1px solid #455564;border-radius:6px;background:#19242d;padding:12px;margin:0 0 12px}
+#orbit-page legend {color:#aad3ed;padding:0 5px}
+#orbit-page label {padding:5px 0}
+#orbit-page input {width:84px;font:inherit;padding:5px}
+#orbit-page svg {width:100%;max-height:265px;background:#101920}
+#orbit-page p {color:#b9c8d1;font-size:14px}
+@media(max-width:700px){.orbit-columns {grid-template-columns:1fr}}
+#orbit-video .video {aspect-ratio:4/3;min-height:160px}
+</style>
+<section id="orbit-page" lang="zh-CN"><header><h2>绕棋标定</h2><a href="#console">返回控制台</a></header>
+<div class="orbit-columns"><form id="orbit-form">
+<fieldset id="orbit-motion"><legend>速度与距离</legend></fieldset>
+<fieldset><legend>按表现自动调参</legend>
+<label>遇到的问题 <select id="orbit-symptom">
+<option value="aim_lost">一绕行，棋子就跑出画面</option><option value="range_slow">距离修正太慢</option><option value="range_swing">距离忽近忽远</option><option value="range_bias">距离长期偏大或偏小</option>
+<option value="aim_slow">车头跟不上棋子</option><option value="aim_swing">车头左右摆动</option><option value="aim_bias">车头长期偏向一侧</option>
+</select></label><button type="button" id="orbit-adjust">按此问题调整</button> <button type="button" id="orbit-undo" disabled>撤回上次调整</button>
+<p id="orbit-advice">选择现象后调整一档，调整值会保存到小车。</p></fieldset>
+<footer><button id="orbit-save" disabled>保存到小车</button><button type="button" id="orbit-discard">撤销修改</button></footer><p id="orbit-status" role="status"></p></form>
+<div><div class="orbit-plot"><h3>绕棋目标预览</h3><div id="orbit-video"></div>
+<p>锁定画面中地面距离最近的棋子。黄色框为锁定目标；丢失后自动重新锁定当前最近的棋子。预览时电机输出为零。Esc 解除锁定。</p>
+<button id="orbit-lock" type="button" disabled>锁定最近棋子</button> <button id="orbit-stop" type="button" disabled>停车并解锁</button>
+<p id="orbit-live" role="status">等待小车连接</p></div></div></div></section>
+<script>
+const orbitEl=id=>document.getElementById(id);
+const orbitInputs={};
+let orbitBase=null,orbitDirty=false,orbitRequest=null,orbitNote="",orbitState={},orbitSaveAt=Infinity;
+function orbitValues(){return Object.fromEntries(Object.entries(orbitInputs).map(([k,i])=>[k,Number(i.value)]))}
+for(const [key,[name,unit,initial,min,max,step]] of Object.entries(taskFields)){
+  if(!key.startsWith("orbit_")) continue;
+  const label=document.createElement("label"),input=document.createElement("input");
+  label.textContent=name+(unit?" ("+unit+")":"");Object.assign(input,{type:"number",required:true,min,max,step,value:initial,id:"tune-"+key});
+  input.oninput=()=>{orbitDirty=true;orbitNote="";orbitSaveAt=Date.now()+CALIBRATION_SAVE_DELAY_MS;updateOrbit(orbitState)};
+  orbitInputs[key]=input;
+  if(/^orbit_(range|aim)_[pid]$/.test(key)){input.type="hidden";orbitEl("orbit-form").append(input);continue}
+  label.append(input);orbitEl("orbit-motion").append(label);
+}
+let lastTune=null;
+function clearTune(){lastTune=null;orbitEl("orbit-advice").textContent="选择现象后调整一档，调整值会保存到小车。"}
+orbitEl("orbit-adjust").onclick=()=>{
+  if(held.size)return;
+  const [axis,issue]=orbitEl("orbit-symptom").value.split("_");
+  const before=orbitValues(), next={...before};
+  const prefix="orbit_"+axis+"_", p=prefix+"p", i=prefix+"i", d=prefix+"d";
+  let note;
+  if(issue==="lost"){
+    next.orbit_tangent*=.8;next[p]=Math.max(before[p],taskFields[p][2]*.25)*1.10;
+    note="降低绕行速度并加强车头跟随，观察棋子能否留在画面中。";
+  }else if(issue==="slow"){
+    next[p]=Math.max(before[p],taskFields[p][2]*.25)*1.18;
+    note="增强对当前偏差的修正，观察跟随是否更及时。";
+  }else if(issue==="swing"){
+    next[p]*=.82;next[i]*=.75;next[d]+=(axis==="aim"?.04:.02);
+    note="降低纠偏强度并增加阻尼，观察往复摆动是否减小。";
+  }else{
+    next[i]+=axis==="aim"?.12:.06;
+    note="加强持续偏差补偿，观察稳定后的偏差是否缩小。";
+  }
+  const keys=issue==="lost"?[p,i,d,"orbit_tangent"]:[p,i,d];
+  for(const k of keys){
+    const [, , ,min,max]=taskFields[k];
+    next[k]=Math.max(min,Math.min(max,Math.round(next[k]*100)/100));
+    orbitInputs[k].value=next[k];
+  }
+  if(keys.every(k=>next[k]===before[k])){orbitEl("orbit-advice").textContent="此方向已到调节边界。";return}
+  lastTune=Object.fromEntries(keys.map(k=>[k,before[k]]));
+  orbitEl("orbit-advice").textContent=note;orbitDirty=true;orbitSaveAt=Date.now()+CALIBRATION_SAVE_DELAY_MS;orbitNote="";updateOrbit(orbitState);
+};
+orbitEl("orbit-undo").onclick=()=>{
+  if(held.size || !lastTune)return;
+  for(const [key,value] of Object.entries(lastTune))orbitInputs[key].value=value;
+  clearTune();orbitDirty=true;orbitSaveAt=Date.now()+CALIBRATION_SAVE_DELAY_MS;orbitNote="已撤回上次调整";updateOrbit(orbitState);
+};
+function updateOrbit(s){
+  orbitState=s;
+  const tracking=s.mode==="orbit";
+  const canTune=!!s.opening && !orbitRequest && (s.mode==="idle" || tracking) && !held.size;
+  orbitEl("orbit-adjust").disabled=!canTune;orbitEl("orbit-undo").disabled=!canTune || !lastTune;
+  orbitEl("orbit-lock").disabled=!s.ready || s.mode!=="idle";
+  orbitEl("orbit-stop").disabled=!tracking;
+  const reading=tracking && s.orbit;
+  orbitEl("orbit-live").textContent=reading?.stale?"已暂停，等待新鲜传感器数据…":reading?.searching?"已停车，正在寻找可锁定的棋子…":reading?(reading.source==="texture"?"纹理跟踪":"已锁定")+" · 距离 "+(reading.distance*100).toFixed(1)+" cm · 偏角 "+reading.bearing.toFixed(1)+"°"+(reading.relocks?" · 自动重锁 "+reading.relocks+" 次":""):tracking?"正在锁定最近棋子…":s.notice || (s.mode==="idle"?"已停车，等待锁定":s.mode?"请先停止当前操作":"等待连接");
+  const result=s.calibration?.result;
+  if(orbitRequest && result?.request===orbitRequest){
+    orbitRequest=null;orbitNote=result.ok?"已保存，下次任务生效。":"保存失败，请撤销修改以重新读取参数。";
+    if(result.ok){clearTune();orbitDirty=false;}
+  }
+  if(s.opening && !orbitBase) orbitBase={...s.opening};
+  if(s.opening && !orbitDirty && !orbitRequest){
+    orbitBase={...s.opening};for(const [k,i] of Object.entries(orbitInputs))i.value=orbitBase[k];
+  }
+  orbitEl("orbit-save").disabled=!orbitDirty || !canTune || !orbitBase;
+  const form=orbitEl("orbit-form");
+  if(!orbitEl("orbit-save").disabled && Date.now()>=orbitSaveAt && form.checkValidity()) form.requestSubmit();
+  orbitEl("orbit-discard").disabled=!!orbitRequest || !s.opening;
+  for(const input of Object.values(orbitInputs))input.disabled=!!orbitRequest;
+  orbitEl("orbit-status").textContent=orbitRequest?"正在保存…":orbitNote || (orbitDirty?"松键后自动保存":"当前显示小车已保存的绕棋参数");
+}
+orbitEl("orbit-discard").onclick=()=>{clearTune();orbitDirty=false;orbitNote="";updateOrbit(orbitState)};
+orbitEl("orbit-form").onsubmit=e=>{
+  e.preventDefault();if(orbitEl("orbit-save").disabled)return;
+  orbitSaveAt=Infinity;
+  const request=crypto.randomUUID();orbitRequest=request;
+  queue.push({action:"settings_save",calibration:{request,base:orbitBase,values:{...orbitBase,...orbitValues()}}});
+  schedule(0);updateOrbit(orbitState);
+  setTimeout(()=>{if(orbitRequest===request){orbitRequest=null;orbitNote="未收到保存确认，请重新读取参数。";updateOrbit(orbitState)}},4000);
+};
+orbitEl("orbit-lock").onclick=()=>{if(orbitEl("orbit-form").reportValidity())command("orbit_lock")};
+orbitEl("orbit-stop").onclick=()=>command("stop");
+const cameraSlot=document.querySelector(".video");
+const cameraParent=cameraSlot.parentNode;
+function orbitPage(){
+  const active=location.hash==="#orbit";
+  document.body.classList.toggle("orbit",active);
+  if(active)orbitEl("orbit-video").append(cameraSlot);
+  else if(cameraSlot.parentNode!==cameraParent){cameraParent.append(cameraSlot);command("stop")}
+}
+window.addEventListener("hashchange",orbitPage);orbitPage();
+window.addEventListener("keydown",event=>{
+  if(location.hash==="#orbit" && orbitState.mode==="orbit" && event.key==="Escape"){
+    command("stop");
+    event.preventDefault();
+  }
+});
+</script>

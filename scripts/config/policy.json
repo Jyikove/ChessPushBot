@@ -22,15 +22,16 @@
     "top_overhang": {
       "max_top_fraction": 0.22,
       "max_bottom_fraction": 0.50,
-      "max_height_ratio": 0.46,
+      "max_height_ratio": 0.48,
       "min_width_ratio": 0.68,
-      "max_center_offset": 0.13,
+      "max_center_offset": 0.17,
       "min_x_coverage": 0.90,
       "min_y_coverage": 0.50
     }
   },
   "target_lost_s": 0.6,
   "far_target_switch_margin_m": 0.08,
+  "max_target_switches": 2,
   "capture_disappearance_s": 0.73,
   "visible_cluster_capture": {
     "hold_s": 1.65,
@@ -64,8 +65,11 @@
   "retreat_timeout_s": 2.525,
   "entry_half_width_m": 0.13,
   "entry_lateral_tolerance_m": 0.035,
-  "start_zone_hint_s": 0.6,
-  "start_zone_right_m_s": 0.18,
+  "score_entry": {
+    "lock_distance_m": 0.33,
+    "lost_hold_s": 0.30,
+    "push_timeout_s": 5.0
+  },
   "fence": {
     "side_trigger_m": 0.38,
     "hold_s": 0.65,

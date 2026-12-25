@@ -1,0 +1,42 @@
+{
+  "input_wh": [
+    416,
+    320
+  ],
+  "labels": [
+    "background",
+    "floor",
+    "goal",
+    "wall",
+    "other"
+  ],
+  "boundary": "wall_floor_seam",
+  "field_head_architecture": "scene",
+  "feature_layers": [
+    2,
+    4,
+    6
+  ],
+  "logits_wh": [
+    52,
+    40
+  ],
+  "input": "in0",
+  "outputs": {
+    "detections": "out0",
+    "region_logits": "out1",
+    "boundary_logits": "out2"
+  },
+  "weights_precision": "fp16",
+  "detector_sha256": "c14d04ed76d87e5b01039876b3cc2aa32f8d9dddc68c498a43064d00c9f45e56",
+  "field_checkpoint_sha256": "e4d9efb2251fed9612f521486f7070d4f70ce3f1e0ea7347e77e637c4222d9d8",
+  "exported_sha256": {
+    "field.ncnn.param": "82f791636f66f0ab9462fe2d3e6cd90d788d18c900afa7d7f497a2169a867272",
+    "field.ncnn.bin": "91a59784c5e814a333b7dbf887d4948753afa54ad7e8b3e20174100912ce32ce"
+  },
+  "fp16_mean_absolute_difference": {
+    "detections": 0.3179689347743988,
+    "region_logits": 0.024743787944316864,
+    "boundary_logits": 0.034020863473415375
+  }
+}

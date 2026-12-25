@@ -1,0 +1,123 @@
+<style>
+#cal-nav {color:#a9d6f2; font-size:13px; text-decoration:none; padding:4px 8px}
+#cal-nav:hover {text-decoration:underline}
+#cal-panel {display:none}
+body.calibrating section:not(:first-child):not(#cal-panel) {display:none}
+body.calibrating main {grid-template-rows:auto; min-height:100dvh; height:auto; align-content:start}
+body.calibrating #cal-panel {display:flex; gap:16px}
+body.calibrating .video {aspect-ratio:4/3; flex:initial}
+body.calibrating section:first-child {align-self:start}
+#cal-panel h2,#cal-panel h3,#cal-panel p {margin:0}
+#cal-panel h3 {font-size:14px}
+.cal-head,.cal-row,.cal-actions,.cal-readings {display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap}
+#cal-directions {display:grid; grid-template-columns:repeat(4,1fr);gap:6px}
+#cal-directions button[aria-pressed=true] {background:#2e6550; border-color:#82c7a4}
+.cal-row {border-top:1px solid #41505a; padding-top:10px}
+.cal-step {display:flex; align-items:center; gap:6px} .cal-step output {font-size:16px; min-width:50px;text-align:center}
+#cal-panel p,#cal-speed,.cal-readings {font-size:13px; color:#b1c1cd}
+#cal-run,#cal-save {background:#275c46} #cal-stop {background:#853945}
+#cal-panel select {padding:6px; border-radius:4px}
+#cal-result {min-height:20px}
+@media(max-width:850px){body.calibrating main {grid-template-columns:1fr}}
+</style>
+<section id="cal-panel">
+<div class="cal-head"><h2>Wheel calibration</h2><strong id="cal-speed">—</strong></div>
+<p>Enable Take over for calibration. Hold WASD to move or K/L to turn. Release to stop. Press Q to leave keyboard control.</p>
+<div id="cal-directions" aria-label="Correction direction"></div>
+<div class="cal-row"><div><h3>Travel correction</h3><p id="cal-axis"></p></div><div class="cal-step"><button id="cross-minus"></button><output id="cal-cross"></output><button id="cross-plus"></button></div></div>
+<div class="cal-row"><div><h3>Heading correction</h3><p>If the nose turns clockwise, add CCW.</p></div><div class="cal-step"><button id="yaw-minus">CCW</button><output id="cal-yaw"></output><button id="yaw-plus">CW</button></div></div>
+<div class="cal-row"><label>Adjustment step <select id="cal-step"><option value="1">1%</option><option value="2" selected>2%</option><option value="5">5%</option></select></label></div>
+<div class="cal-actions"><button id="cal-run" disabled>Take over</button><button id="cal-stop" disabled>Stop · Esc</button></div>
+<div class="cal-readings"><span>Live heading <b id="cal-live">—</b></span></div>
+<div class="cal-actions"><button id="cal-revert" disabled>Discard edits</button><button id="cal-save" disabled>Save for Start</button></div>
+<p id="cal-result" role="status"></p>
+</section>
+<script>
+const calDirections = {w:"Forward",a:"Left",s:"Reverse",d:"Right"};
+let calKey="w", calDraft=null, calBase=null, calLast={}, calRequest=null, calMessage="", calDeadline=0, calSaveAt=Infinity;
+function isCalPage(){return location.hash==="#calibration"}
+function changedTrims(){return calDraft && Object.keys(calDirections).some(k=>calDraft[k].some((v,i)=>v!==calBase[k][i]))}
+function calibrationPage(){
+  const on=isCalPage();
+  document.body.classList.toggle("calibrating",on);
+  el("cal-nav").textContent=on?"Robot console":"Wheel calibration";
+  el("cal-nav").href=on?"#console":"#calibration";
+  held.clear();
+  if(calLast.mode==="manual") command("manual_off");
+  renderCal();
+}
+function updateCalibration(s, message){
+  calLast={...s,message};
+  const c=s.calibration;
+  if(c && (!calBase || (!changedTrims() && !calRequest))){
+    calBase=structuredClone(c.trims); calDraft=structuredClone(c.trims);
+  }
+  if(calRequest && c?.result?.request===calRequest.id){
+    calMessage=c.result.message;
+    if(c.result.ok && calRequest.action==="cal_save"){
+      calBase=structuredClone(c.trims); calDraft=structuredClone(c.trims);
+    }
+    calRequest=null;
+  }
+  if(calRequest && Date.now()>calDeadline) calibrationDisconnected();
+  if(c && !calRequest && !held.size && ["idle","manual"].includes(s.mode)
+    && changedTrims() && Date.now()>=calSaveAt) calSend("cal_save");
+  if(isCalPage()) renderCal();
+}
+function calibrationDisconnected(){
+  if(calRequest){calRequest=null;calMessage="Confirmation unavailable. Check the connection and saved values."}
+}
+function renderCal(){
+  const e=id=>document.getElementById(id), s=calLast, c=s.calibration;
+  const edit=Boolean(c && ["idle","manual"].includes(s.mode) && !calRequest);
+  const vertical=calKey==="w"||calKey==="s";
+  e("cal-speed").textContent=c?"PWM "+c.pwm:"Offline";
+  e("cal-axis").textContent=vertical?"If the car drifts left, add Right.":"If the car drifts forward, add Backward.";
+  e("cross-minus").textContent=vertical?"Left":"Backward"; e("cross-plus").textContent=vertical?"Right":"Forward";
+  for(const [i,id] of ["cal-cross","cal-yaw"].entries()){
+    const v=calDraft?.[calKey][i];
+    e(id).textContent=v==null?"—":(v>0?"+":"")+Number((v*100).toFixed(1))+"%";
+  }
+  for(const [id,i,sign] of [["cross-minus",0,-1],["cross-plus",0,1],["yaw-minus",1,-1],["yaw-plus",1,1]]){
+    e(id).disabled=!edit || sign*calDraft?.[calKey][i]>=.35;
+  }
+  for(const btn of e("cal-directions").children){
+    btn.setAttribute("aria-pressed",btn.dataset.key===calKey);
+    btn.disabled=!edit;
+  }
+  e("cal-run").textContent=s.mode==="manual"?"Take over · ON":"Take over";
+  e("cal-run").disabled=!edit || !s.ready || s.mode==="manual";
+  e("cal-stop").disabled=s.mode!=="manual";
+  e("cal-save").disabled=!edit || !!held.size || !changedTrims();
+  e("cal-revert").disabled=!edit || !changedTrims();
+  e("cal-step").disabled=!edit;
+  const yaw=s.yaw_rad;
+  e("cal-live").textContent=yaw==null?"—":(yaw*180/Math.PI).toFixed(1)+"°";
+
+  e("cal-result").textContent=s.mode==="calibration"?"Running trial…":!c?(s.message || "Waiting for robot telemetry"):!["idle","manual"].includes(s.mode)?"Stop the current operation to calibrate.":calRequest?"Waiting for robot…":calMessage || (changedTrims()?"Saves to the robot after releasing the keys":"Using saved settings");
+}
+function calSend(action){
+  calSaveAt=Infinity;
+  const id=crypto.randomUUID();
+  calRequest={id,action};calDeadline=Date.now()+2500;
+  const calibration={request:id,trims:structuredClone(calDraft),base:structuredClone(calBase)};
+  held.clear();queue.push({action,calibration});schedule(0);renderCal();
+}
+window.addEventListener("DOMContentLoaded",()=>{
+  for(const [k,name] of Object.entries(calDirections)){
+    const b=document.createElement("button"); b.dataset.key=k;b.textContent=k.toUpperCase()+" · "+name;
+    b.onclick=()=>{calKey=k;renderCal()}; el("cal-directions").append(b);
+  }
+  for(const [id,index,sign] of [["cross-minus",0,-1],["cross-plus",0,1],["yaw-minus",1,-1],["yaw-plus",1,1]]){
+    el(id).onclick=()=>{const pair=calDraft[calKey];pair[index]=Math.max(-.35,Math.min(.35,Math.round((pair[index]+sign*Number(el("cal-step").value)/100)*10000)/10000));calMessage="";calSaveAt=Date.now()+CALIBRATION_SAVE_DELAY_MS;renderCal()};
+  }
+  el("cal-save").onclick=()=>calSend("cal_save"); el("cal-run").onclick=()=>command("manual_on");
+  el("cal-revert").onclick=()=>{calBase=structuredClone(calLast.calibration.trims);calDraft=structuredClone(calBase);calMessage="Edits discarded";renderCal()};
+  el("cal-stop").onclick=()=>command("stop");renderCal();
+});
+window.addEventListener("hashchange",calibrationPage);
+function stopTrial(){if(isCalPage() && calLast.mode==="manual") command("manual_off")}
+window.addEventListener("blur",stopTrial);
+document.addEventListener("visibilitychange",()=>{if(document.hidden) stopTrial()});
+window.addEventListener("keydown",e=>{if(e.key==="Escape" && isCalPage()){stopTrial();e.preventDefault()}});
+</script>

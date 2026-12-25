@@ -1,4 +1,5 @@
 from pathlib import Path
+from datetime import datetime, timezone
 import os,sys,json,subprocess,tempfile,math,itertools
 os.environ.setdefault('MUJOCO_GL','glfw');sim=Path(__file__).resolve().parent;sys.path.insert(0,str(sim/'runtime'));import numpy as np,cv2,mujoco
 from goal_slots import FIELD_CENTERS as CENTERS, plan, delivery_path
@@ -9,7 +10,7 @@ from field_spec import GOALS, GOAL_A_Y0, GOAL_A_Y1, GOAL_A_X1, center
 from camera import Camera, prepare,postprocess
 from core import wrap,WHEEL
 from piece_spec import HALF_HEIGHT_M, RADIUS_M, SPAWN_Z_M
-from video_settings import VIDEO_FPS
+from video_settings import RECORDING_TIMEZONE, VIDEO_FPS, recording_label
 def make_board(seed):
  return dict(seed=seed,start=list(center("start_A")),points=sample_solo_layout(seed)[:,:2].tolist())
 board=make_board(int(os.environ.get('BOARD_SEED','77')))
@@ -18,10 +19,9 @@ if appearance not in PRESETS:raise SystemExit(f"SIM_APPEARANCE must be one of: {
 run_name=f"sim-match-field-random-seed-{board['seed']}"+('' if appearance=='baseline' else f'-{appearance}')
 score_model=os.environ.get('SIM_SCORE_MODEL')
 if score_model:
- from datetime import datetime,timezone
  run_name+=datetime.now(timezone.utc).strftime('-score-shadow-%Y%m%dT%H%M%S%fZ')
 reports=sim.parent.parent/'三维仿真/报告'/run_name
-out=sim.parent.parent/'三维仿真/视频'/run_name;c=dict(camera=json.loads((sim/'resources/camera/camera_profile.json').read_text()),goals=[GOALS[0]]);grid=np.array([(x/10+.05,y/10+.05) for x in range(30) for y in range(20)])
+c=dict(camera=json.loads((sim/'resources/camera/camera_profile.json').read_text()),goals=[GOALS[0]]);grid=np.array([(x/10+.05,y/10+.05) for x in range(30) for y in range(20)])
 # Enclose tilted chess cylinders and every pusher collision primitive by spheres.
 cad=json.loads((sim.parent/'assets/robot/simulation.json').read_text())
 Rplate=max([math.dist(q,(0,0,0)) for part in cad['convex_parts'] for q in part['vertices']]+[math.hypot(*cap['position'][:2])+cap['radius']+abs(cap['position'][2])+cap['half_height'] for cap in cad['tip_caps']]);Rpiece=math.hypot(RADIUS_M,HALF_HEIGHT_M);ZONE=GOAL_A_X1;SWEEP=Rplate+2*Rpiece; SAFE=SWEEP+.035
@@ -269,7 +269,12 @@ def compose(o,top,b,ref,a,score_labels=None):
 
 def main():
  live=os.environ.get('SIM_LIVE')=='1';window='ChessPushBot - Live Simulation'
- out.mkdir(parents=True,exist_ok=True);reports.mkdir(parents=True,exist_ok=True);vid=out/'四视图.mp4';log=[];audit=[];prefix=int(os.environ.get('TEST_SECONDS','120'));positions=np.array([[*p,SPAWN_Z_M] for p in board['points']]);env=Physics(c,positions,car=(*board['start'],.001),appearance=appearance);ref=Referee(c['goals'],32,center_only=True,time_limit=prefix)
+ started_at=datetime.now(RECORDING_TIMEZONE)
+ details=f"种子{board['seed']}"+("" if appearance=="baseline" else f" {appearance}")
+ video_label=recording_label(started_at,"单车",details)
+ out=sim.parent.parent/"三维仿真"/"视频"/f"{video_label} {started_at:%H%M%S-%f}"
+ vid=out/f"{video_label}.mp4"
+ out.mkdir(parents=True);reports.mkdir(parents=True,exist_ok=True);log=[];audit=[];prefix=int(os.environ.get('TEST_SECONDS','120'));positions=np.array([[*p,SPAWN_Z_M] for p in board['points']]);env=Physics(c,positions,car=(*board['start'],.001),appearance=appearance);ref=Referee(c['goals'],32,center_only=True,time_limit=prefix)
  shadow=None
  if score_model:
   from score_shadow import ScoreShadow
@@ -327,5 +332,5 @@ def main():
     enc.stdin.close();solver.stdin.close();env.close()
    if enc.wait():raise RuntimeError('video encoding failed')
  if shadow:shadow.save(reports)
- (reports/'运行记录.json').write_text(json.dumps(dict(seed=board['seed'],board=board,map_events=b.map_events,retreat_reviews=b.review_log,visual_recounts=b.recounts,scoring='center_inside_immediate',checks=checks,breakdown=breakdown,audit=audit,plate_radius=Rplate,safe_x=ZONE+SAFE+.025,result=ref.finish() if ref.done else None,frames=log,lighting=light_changes),ensure_ascii=False),encoding='utf-8');print('DONE',log[-1])
+ (reports/'运行记录.json').write_text(json.dumps(dict(seed=board['seed'],camera_exposure_ms=env.camera_exposure_ms,board=board,map_events=b.map_events,retreat_reviews=b.review_log,visual_recounts=b.recounts,scoring='center_inside_immediate',checks=checks,breakdown=breakdown,audit=audit,plate_radius=Rplate,safe_x=ZONE+SAFE+.025,result=ref.finish() if ref.done else None,frames=log,lighting=light_changes,video_path=str(vid)),ensure_ascii=False),encoding='utf-8');print('DONE',log[-1])
 if __name__=='__main__':main()

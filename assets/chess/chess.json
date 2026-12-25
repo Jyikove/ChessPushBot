@@ -3,7 +3,12 @@
   "height_mm": 17,
   "source": "2026-11-17 组委会〔2026〕1号区赛参考细则，赛题1与附件1",
   "material_label": "黑色底材，实际材料未测",
-  "edge_fillet_mm": 0.9,
+  "edge_fillet_mm": 7.0,
+  "body_finish": {
+    "glb_roughness": 0.18,
+    "mujoco_specular": 1.0,
+    "mujoco_shininess": 0.42
+  },
   "letter_engraving_depth_mm": 0.35,
   "letter_ink_thickness_mm": 0.06,
   "stroke_width_reduction_mm": {
@@ -195,5 +200,6 @@
     ]
   },
   "artwork": "14 native images from notice PDF page 8; separate team-specific traced glyphs and fitted ring",
-  "artwork_outer_diameter_mm": 58.8
+  "artwork_trace_diameter_mm": 58.8,
+  "artwork_outer_diameter_mm": 48.0
 }

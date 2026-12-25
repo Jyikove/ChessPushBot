@@ -4,7 +4,7 @@ import math
 import cv2
 import numpy as np
 
-from flowchart import LiveFlowchart, TEAM_COLORS, TEAM_LABELS
+from flowchart import LiveFlowchart, TEAM_COLORS, TEAM_LABELS, displayed_phase
 from video_settings import VIDEO_FPS
 
 WIDTH, HEIGHT = 2560, 1664
@@ -88,7 +88,7 @@ class DuelVideo:
             headings.append(heading)
             draw_camera(camera, images[slot], status, slot, speed, accel,
                         self.alerts.at(side, index), heading=heading)
-        states = [telemetry[side]["state"] for side in "AB"]
+        states = [displayed_phase(telemetry[side]) for side in "AB"]
         retries = [telemetry[side].get("overlay", {}).get("orbit_retry", False) for side in "AB"]
         canvas[PANEL_H:, :PANEL_W] = self.flowchart.render(states, retries)
         self.draw_overview(canvas[PANEL_H:, PANEL_W:], overview, points, env, headings)

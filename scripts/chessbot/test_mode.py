@@ -1,6 +1,6 @@
 """Manual state navigation for the no-motor inspection session."""
-from .decision.targets import choose_outbound, choose_return
-from .planning.policy import Impact
+from .targets import choose_outbound, choose_return
+from .policy import Impact
 
 
 NEXT_STATE = {
@@ -35,7 +35,7 @@ class TestStepper:
             p.captured_count = 0
         if state in ("SEARCH_PIECE", "TURN_HOME", "FIND_SCORE_ZONE"):
             p.clear_target()
-            p.start_hint_until = p.fence_until = -1.
+            p.fence_until = -1.
         if state in ("VERIFY_CAPTURE", "RETURN_VERIFY_CAPTURE") and p.last_target:
             p.arm_capture(obs.time)
         if state == "PUSH_PIECES":
@@ -60,4 +60,4 @@ class TestStepper:
         if self.wait_for_zone and p.state == "ALIGN_SCORE_ZONE" and obs.zone is None:
             return zero
         self.wait_for_zone = False
-        return p.step(obs, allow_stall=False)
+        return p.step(obs, allow_stall=False, allow_timeouts=False)

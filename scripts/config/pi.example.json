@@ -58,6 +58,7 @@
       1
     ]
   ],
+  "console_max_pwm": 100,
   "pwm_55_wheel_speed_m_s_provisional": 0.32,
   "yaw_arm_m_provisional": 0.11,
   "max_camera_age_s": 0.25,

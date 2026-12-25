@@ -42,10 +42,6 @@ def render(bgr, obs, state):
             x, y = point(obs.zone.entry_px)
             cv2.circle(frame, (x, y), 6, (255, 198, 40), 2)
             text(frame, "Score entry", max(x-70, 5), max(y-10, 20), (255, 198, 40))
-        if obs.start_zone is not None:
-            x, y = point(obs.start_zone.marker_px)
-            cv2.drawMarker(frame, (x, y), (255, 190, 235), cv2.MARKER_CROSS, 14, 2)
-            text(frame, "Start", max(x-40, 5), max(y-10, 20), (255, 190, 235))
     panel = np.full((STATUS_HEIGHT, width, 3), (18, 22, 28), dtype=np.uint8)
     yaw = "--" if obs is None else f"{math.degrees(obs.yaw):+.1f} deg"
     text(panel, f"State: {state}", 12, 25, scale=.58)

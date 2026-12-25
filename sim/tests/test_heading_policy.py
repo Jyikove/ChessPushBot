@@ -9,7 +9,7 @@ import numpy as np
 
 SIM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM / "runtime"))
-sys.path.insert(0, str(SIM.parent / "scripts"))
+sys.path.insert(0, str(SIM))
 
 from duelbot.modeling.observations import Disk, Goal
 from duelbot.planning import policy
