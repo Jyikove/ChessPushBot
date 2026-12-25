@@ -1,6 +1,7 @@
 """Render the English workflow with the exact active strategy phases."""
 from dataclasses import dataclass
 from html import escape
+from pathlib import Path
 import sys
 
 import cv2
@@ -15,18 +16,58 @@ PURPLE = (191, 113, 255)
 CHART_BACKGROUND = (8, 9, 12)
 LIVE_LANES = (
     ("Opening & Search", (
-        "OPENING_FORWARD", "OPENING_LEFT", "SCAN_HALF", "FACE_ZERO",
-        "ADVANCE", "SCAN_FULL", "APPROACH", "LEAVE_HOME",
+        "DRIVE_FROM_START", "TURN_LEFT_90", "SCAN",
+        "TURN_TO_PATROL", "PATROL_FORWARD", "APPROACH_TARGET",
     )),
     ("Orbit & Delivery", (
-        "ORBIT_HOME", ("ORBIT_SIDE", "SIDE_EXTRACT"), "SIDE_PUSH", "SIDE_RETREAT", "FACE_HOME",
-        "PUSH_BACK", ("PICK_UP", "PUSH_HOME"), ("BACK_UP", "RETREAT"),
+        "ORBIT_BEHIND_PIECE", "DRIVE_BEFORE_TURN", "TURN_TO_GOAL_180",
+        "PUSH_TOWARD_GOAL",
+        "PUSH_INTO_GOAL", "BACK_OFF_WALL", "REVERSE_AFTER_PUSH", "LEAVE_GOAL_AREA",
     )),
     ("Exception Recovery", (
-        "RECOVER_SEARCH", "RECOVER_TURN", "RECOVER_ESCAPE",
-        "RECOVER_ENTRY", "RECOVER_PUSH", "RECOVER_CLEARANCE",
+        "REVERSE_TO_RETRY", "BREAK_DEADLOCK", "RECHECK_GOAL_ENTRY",
+        "SHIFT_SEARCH_VIEW", "CLEAR_TURN_SPACE", "CORRECT_HEADING",
+        "ESCAPE_BLOCKAGE", "REACQUIRE_GOAL", "RETRY_GOAL_PUSH",
     )),
 )
+
+# Accept saved telemetry and consoles still running the previous release.
+LEGACY_PHASES = {
+    "OPENING_FORWARD": "DRIVE_FROM_START",
+    "OPENING_LEFT": "TURN_LEFT_90",
+    "SCAN_HALF": "SCAN",
+    "SCAN_180": "SCAN",
+    "SCAN_FULL": "SCAN",
+    "SCAN_360": "SCAN",
+    "FACE_ZERO": "TURN_TO_PATROL",
+    "ADVANCE": "PATROL_FORWARD",
+    "APPROACH": "APPROACH_TARGET",
+    "ORBIT_HOME": "ORBIT_BEHIND_PIECE",
+    "PUSH_BACK": "PUSH_TOWARD_GOAL",
+    "PICK_UP": "PUSH_TOWARD_GOAL",
+    "COLLECT_ON_RETURN": "PUSH_TOWARD_GOAL",
+    "PUSH_HOME": "PUSH_INTO_GOAL",
+    "BACK_UP": "BACK_OFF_WALL",
+    "RETREAT": "REVERSE_AFTER_PUSH",
+    "LEAVE_HOME": "LEAVE_GOAL_AREA",
+    "RECOVER_SEARCH": "SHIFT_SEARCH_VIEW",
+    "RECOVER_TURN": "CORRECT_HEADING",
+    "RECOVER_ESCAPE": "ESCAPE_BLOCKAGE",
+    "RECOVER_ENTRY": "REACQUIRE_GOAL",
+    "RECOVER_PUSH": "RETRY_GOAL_PUSH",
+    "RECOVER_CLEARANCE": "CLEAR_TURN_SPACE",
+    "STALL_BACKOFF": "REVERSE_TO_RETRY",
+    "DEADLOCK_ESCAPE": "BREAK_DEADLOCK",
+    "DEADLOCK_RECHECK": "RECHECK_GOAL_ENTRY",
+    "RECOVER_VEHICLE": "BREAK_DEADLOCK",
+    "RECHECK_DELIVERY": "RECHECK_GOAL_ENTRY",
+    "INITIALIZE": "START_TASK",
+}
+
+
+def canonical_phase(state):
+    return LEGACY_PHASES.get(state, state)
+
 
 _LIVE_SIZE = (1280, 832)
 _LEFT, _TOP, _CARD_WIDTH, _COLUMN_STEP = 24, 62, 392, 420
@@ -52,8 +93,42 @@ _CAPTION = (170, 191, 212)
 _FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 
+_SHORT_LABELS = {
+    "DRIVE_FROM_START": "Drive Out",
+    "TURN_LEFT_90": "Left 90",
+    "SCAN": "Scan",
+    "TURN_TO_PATROL": "Patrol Turn",
+    "PATROL_FORWARD": "Patrol",
+    "APPROACH_TARGET": "Approach",
+    "ORBIT_BEHIND_PIECE": "Orbit",
+    "DRIVE_BEFORE_TURN": "Advance",
+    "TURN_TO_GOAL_180": "Turn 180",
+    "PUSH_TOWARD_GOAL": "Push Back",
+    "PUSH_INTO_GOAL": "Push Home",
+    "BACK_OFF_WALL": "Back Off",
+    "REVERSE_AFTER_PUSH": "Retreat",
+    "LEAVE_GOAL_AREA": "Leave Home",
+    "REVERSE_TO_RETRY": "Retry Backoff",
+    "BREAK_DEADLOCK": "Deadlock",
+    "RECHECK_GOAL_ENTRY": "Check Entry",
+    "SHIFT_SEARCH_VIEW": "Shift View",
+    "CLEAR_TURN_SPACE": "Make Room",
+    "CORRECT_HEADING": "Realign",
+    "ESCAPE_BLOCKAGE": "Unstick",
+    "REACQUIRE_GOAL": "Find Goal",
+    "RETRY_GOAL_PUSH": "Retry Push",
+}
+
+
 def phase_label(state):
-    return state.replace("_", " ").title()
+    phase = canonical_phase(state)
+    return _SHORT_LABELS.get(phase, phase.replace("_", " ").title())
+
+
+def displayed_phase(telemetry):
+    overlay = telemetry.get("overlay", {})
+    return canonical_phase(overlay.get("recovery_phase") or overlay.get("vehicle_recovery_phase")
+                           or telemetry["state"])
 
 
 class LiveFlowchart:
@@ -82,7 +157,8 @@ class LiveFlowchart:
         self._key, self._frame = None, None
 
     def render(self, states, retries):
-        key = tuple((state, state == "ORBIT_HOME" and retry)
+        states = tuple(map(canonical_phase, states))
+        key = tuple((state, state == "ORBIT_BEHIND_PIECE" and retry)
                     for state, retry in zip(states, retries, strict=True))
         if key == self._key:
             return self._frame
@@ -99,8 +175,8 @@ class LiveFlowchart:
             bottom = top + round(h * self.scale)
             cv2.rectangle(canvas, (left - 2, top - 2), (right + 2, bottom + 2),
                           color, 4, cv2.LINE_AA)
-        if ("ORBIT_HOME", True) in key:
-            x, y, _, h = LIVE_NODES["ORBIT_HOME"]
+        if ("ORBIT_BEHIND_PIECE", True) in key:
+            x, y, _, h = LIVE_NODES["ORBIT_BEHIND_PIECE"]
             cv2.circle(canvas, (self.left + round((x + 19) * self.scale),
                                 self.top + round((y + h//2) * self.scale)),
                        max(2, round(5 * self.scale)), _CAPTION, cv2.FILLED, cv2.LINE_AA)
@@ -117,30 +193,24 @@ class Node:
 
 
 NODES = {
-    'open': Node('Opening','固定开局',('OPENING_FORWARD','OPENING_LEFT'),(24,151,282,37)),
-    'search': Node('Search','搜索与排序',('SCAN_HALF','FACE_ZERO','ADVANCE','SCAN_FULL'),(24,213,282,37)),
-    'approach': Node('Approach','接近并锁棋',('APPROACH',),(24,275,282,37)),
-    'orbit': Node('Orbit home','绕后摆位',('ORBIT_HOME',),(24,344,130,37)),
-    'side': Node('Orbit side','侧向摆位',('ORBIT_SIDE',),(176,344,130,37)),
-    'push': Node('Deliver','回家深推',('PUSH_BACK','PUSH_HOME'),(24,501,130,37)),
-    'side_push': Node('Side push','侧推与后撤',('SIDE_PUSH','SIDE_RETREAT'),(176,405,130,37)),
-    'return': Node('Face home','调整回程航向',('FACE_HOME',),(176,466,130,37)),
-    'retreat': Node('Retreat','撤退',('RETREAT',),(24,562,130,37)),
-    'leave': Node('Leave zone','离开得分区',('LEAVE_HOME',),(24,623,130,37)),
+    'open': Node('Opening','固定开局',('DRIVE_FROM_START','TURN_LEFT_90'),(24,151,282,37)),
+    'search': Node('Search','搜索与排序',('SCAN','TURN_TO_PATROL','PATROL_FORWARD'),(24,213,282,37)),
+    'approach_target': Node('Approach','接近并锁棋',('APPROACH_TARGET',),(24,275,282,37)),
+    'orbit': Node('Orbit behind piece','绕后摆位',('ORBIT_BEHIND_PIECE',),(24,344,282,37)),
+    'push': Node('Deliver','回家深推',('PUSH_TOWARD_GOAL','PUSH_INTO_GOAL'),(24,413,282,37)),
+    'reverse_after_push': Node('Reverse after push','撤退',('REVERSE_AFTER_PUSH',),(24,482,282,37)),
+    'leave': Node('Leave goal area','离开得分区',('LEAVE_GOAL_AREA',),(24,551,282,37)),
 }
 LINKS = (
     ((165,188),(165,213)), ((165,250),(165,275)),
-    ((165,312),(165,328),(89,328),(89,344)),
-    ((165,328),(241,328),(241,344)),
-    ((89,381),(89,501)), ((241,381),(241,405)),
-    ((241,442),(241,466)), ((241,503),(241,519),(154,519)),
-    ((89,538),(89,562)), ((89,599),(89,623)),
-    ((24,642),(12,642),(12,231),(24,231)),
-    ((306,425),(323,425),(323,230),(306,230)),
+    ((165,312),(165,344)),
+    ((165,381),(165,413)), ((165,450),(165,482)), ((165,519),(165,551)),
+    ((24,570),(12,570),(12,231),(24,231)),
+    ((306,362),(323,362),(323,230),(306,230)),
 )
 STAGES = (
     ('0–60 秒','积累己方分数','保持原选棋顺序，优先己方 10 分、5 分棋。'),
-    ('60–95 秒','机会明确时抢分','对方棋已在对方得分区时，比较侧推抢分与回家送分的收益。'),
+    ('60–95 秒','机会明确时抢分','对方棋已在对方得分区时，比较抢分与回家送分的收益。'),
     ('95–120 秒','按剩余时间收尾','估计接近、摆位和推送用时，优先完成能赶在终场前的动作。'),
 )
 
@@ -164,15 +234,13 @@ def write_svg(path):
         buf.append(f'<polyline points="{vertices}" fill="none" stroke="#6682a3" stroke-width="1.35" marker-end="url(#tip)"/>')
     for name,node in NODES.items():
         x,y,width,height=node.rect
-        color='#7fddd2' if name in ('search','approach','push') else '#6e88a8'
+        color='#7fddd2' if name in ('search','approach_target','push') else '#6e88a8'
         buf.append(f'<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="7" fill="#1d3046" stroke="{color}"/>')
         txt(x+10,y+23,node.chinese,13,weight=600)
     txt(39,200,'动作结束',9,'#add1de')
     txt(35,261,'找到候选棋',9,'#add1de')
-    txt(32,331,'场内棋',9,'#add1de')
-    txt(249,332,'对方区内',9,'#add1de')
-    txt(183,454,'己方棋 → 回家',9,'#add1de')
-    txt(240,399,'摆位完成',9,'#add1de')
+    txt(32,331,'接近目标',9,'#add1de')
+    txt(99,411,'摆位完成',9,'#add1de')
     buf.append('</g>')
     txt(510,152,'按时间调整选棋',24,weight=630)
     for i,(time,name,detail) in enumerate(STAGES):
@@ -182,7 +250,7 @@ def write_svg(path):
         txt(530,y+54,name,20,weight=650)
         txt(530,y+78,detail,15,'#b6c9e0')
     txt(510,563,'判断依据',23,weight=630)
-    for i,line in enumerate(('己方得分区内的棋从候选中排除。','侧推对手棋出区后，后撤并继续搜索。','正在推送或撤退时，等本轮动作结束再按新阶段选棋。','录像按控制状态高亮。车载图像按相机采样率更新。')):
+    for i,line in enumerate(('己方得分区内的棋从候选中排除。','贴墙棋和对方得分区内的棋也按普通路线绕后。','正在推送或撤退时，等本轮动作结束再按新阶段选棋。','录像按控制状态高亮。车载图像按相机采样率更新。')):
         y=599+i*37
         buf.append(f'<circle cx="515" cy="{y-5}" r="3" fill="#75e1cc"/>')
         txt(530,y,line,16,'#b6c9e0')

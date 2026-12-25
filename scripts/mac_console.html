@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ChessBot · Robot Console</title>
+<style>
+:root { color-scheme:dark; font:15px Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:#e8eff4; background:#141a20 }
+* { box-sizing:border-box }
+body { margin:0 }
+main { max-width:1560px; margin:auto; padding:16px; display:grid; grid-template-columns:minmax(0,1.16fr) minmax(0,1fr); gap:12px }
+section { min-width:0; background:#232c34; border:1px solid #36434e; border-radius:8px; padding:14px; display:flex; flex-direction:column }
+h2,h3 { margin:0; font-weight:600 }
+h2 { font-size:16px; margin-bottom:12px }
+.task-heading, .camera-heading { display:flex; align-items:center; gap:10px; margin-bottom:10px }
+.task-heading h2, .camera-heading h2 { margin:0; margin-right:auto }
+#shot, #quit { padding:4px 14px }
+#quit { background:#492c37; border-color:#9e5966; color:#ffdce2 }
+#shot-status { color:#b1c1cd; font-size:12px }
+.video { background:#0c1116; flex:1; display:grid; place-items:center; position:relative; min-height:160px; aspect-ratio:4/3; overflow:hidden; border-radius:3px }
+.video img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain }
+[hidden] { display:none!important }
+#chart { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; flex:1; background:#111820; padding:10px; border-radius:4px }
+.lane { min-width:0; display:flex; flex-direction:column; gap:6px }
+h3 { font-size:clamp(10px,1vw,15px); color:#b4c6d5; line-height:1.2; padding:3px 0 6px; white-space:nowrap }
+.phase-row { flex:1; display:flex; gap:4px; min-height:28px }
+.phase-row span { min-width:0; flex:1; display:grid; place-items:center; text-align:center; border:1px solid #3b4e60; border-radius:3px; background:#15212c; padding:2px; font-size:clamp(10px,1.12vw,17px); line-height:1.1 }
+.phase-row span:not(:only-child) { font-size:clamp(9px,.91vw,14px) }
+.phase-row .active { border-color:#ff7382; box-shadow:inset 0 0 0 2px #ff7382 }
+footer { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; font-size:12px; color:#b6c7d2; min-height:1.4em }
+#raw { color:#d6e3eb; font-family:ui-monospace,monospace }
+#connection { text-align:right }
+table { width:100%; height:100%; border-collapse:collapse; table-layout:fixed }
+td { border:1px solid #3c4b58; padding:11px 12px }
+.metric { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+.metric span,.hint,#waiting { color:#b1c1cd }
+.metric span { font-size:13px }
+output { font:500 clamp(14px,1.42vw,21px) ui-monospace,Menlo,monospace; white-space:nowrap }
+.buttons { display:grid; grid-template-columns:1fr 1fr; gap:6px; flex:1 }
+button { font-family:inherit; font-size:14px; font-weight:600; border:1px solid #526675; background:#374957; color:#fff; padding:8px; border-radius:4px; cursor:pointer }
+button:hover:enabled { filter:brightness(1.2) }
+button:disabled { opacity:.5; cursor:default }
+button:focus-visible { outline:2px solid white; outline-offset:1px }
+#start { background:#275c46 } #stop,#switch { background:#853945 } #switch.blue { background:#2f5989 } #manual.on,#pause { background:#85622b }
+.hint { text-align:center; margin:9px 0 0; font-size:12px }
+@media (min-width:851px) and (min-height:640px) {
+  main {
+    max-width:none;
+    height:100dvh;
+    grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr) clamp(200px,24dvh,246px);
+  }
+  section, .video, #chart { min-height:0 }
+  .video { aspect-ratio:auto }
+  table { height:auto; flex:1 }
+  main > section:nth-child(3), main > section:nth-child(4) { padding:10px 14px }
+  main > section:nth-child(3) h2, main > section:nth-child(4) h2 { margin-bottom:7px }
+  .buttons button { padding:4px 8px }
+  .buttons { gap:4px }
+  td { padding:4px 10px }
+  .hint { margin-top:6px }
+  .phase-row { min-height:22px }
+  .phase-row .active { background:#482a37; color:#fff }
+}
+@media(max-width:850px) { main { grid-template-columns:1fr; padding:8px } .video { max-height:60vh } #chart { min-height:325px } h3 { font-size:12px } .phase-row span { font-size:13px } }
+@media(max-width:470px) { main { gap:8px } section { padding:9px } #chart { gap:4px; padding:5px } h3 { font-size:10px } .phase-row span { font-size:11px } td { padding:8px } }
+</style>
+<main>
+<section><div class="camera-heading"><h2>Onboard Camera</h2><a href="#orbit" class="orbit-nav">绕棋标定</a><a id="settings-nav" href="#settings">参数设置</a><a id="cal-nav" href="#calibration">Wheel calibration</a><span id="shot-status" role="status"></span><button id="reconnect">Reconnect</button><button id="shot" disabled>Shot</button></div><div class="video"><span id="waiting">Waiting for video</span><img id="camera" alt="Onboard camera with detection overlays" hidden></div></section>
+<section><div class="task-heading"><h2>Task State</h2><button id="quit" disabled>Quit</button></div><div id="chart"><!--PHASES--></div><footer><span id="raw">—</span><span id="connection" role="status">Connecting…</span></footer></section>
+<section><h2>Telemetry</h2><table aria-label="Robot telemetry"><tbody>
+<tr><td><div class="metric"><span>Camera FPS</span><output id="fps">—</output></div></td><td><div class="metric"><span>Pi processing FPS</span><output id="processing">—</output></div></td></tr>
+<tr><td><div class="metric"><span>Heading</span><output id="yaw">—</output></div></td><td><div class="metric"><span>Heading update rate</span><output id="hz">—</output></div></td></tr>
+<tr><td><div class="metric"><span title="Range from the ultrasonic sensor to the reflecting object">Ultrasonic distance</span><output id="ultrasonic">—</output></div></td><td><div class="metric"><span>Task elapsed time</span><output id="elapsed">—</output></div></td></tr>
+</tbody></table></section>
+<section><h2>Controls</h2><div class="buttons">
+<button id="start">Start</button><button id="stop">Stop</button><button id="pause" aria-keyshortcuts="Space" disabled>Pause</button><button id="reset">Reset</button><button id="switch">Switch · Red</button><button id="manual">Take over</button>
+</div><p class="hint">Space to pause or resume · WASD to move · K/L to turn · Q to exit manual control</p></section>
+<!--CALIBRATION-->
+<!--TASK_SETTINGS-->
+<!--ORBIT-->
+</main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const client = crypto.randomUUID();
+const held = new Set();
+// Without repeat events the browser cannot distinguish a long hold from a lost keyup.
+// Use the original keyboard driver's five-second limit in that case.
+const HOLD_LIMIT_MS = 5000, REPEAT_GAP_MS = 500;
+let holdTimer, holdUntil = 0;
+function refreshHold(duration = HOLD_LIMIT_MS) {
+  clearTimeout(holdTimer);
+  holdUntil = performance.now() + duration;
+  holdTimer = setTimeout(releaseKeys, duration);
+}
+let seq = 0, stamp = 0, mode = "idle", frame = 0, loading = false;
+let inFlight = null, keysChanged = false, closed = false, timer, queue = ["join"], joined = false;
+const stopPriority = {manual_off:1, pause:2, stop:3, quit:4};
+let pendingStop = null, pendingRelease = false;
+let active = null, paused = false;
+let displayed = 0, saving = false;
+// Polling also drives autosave, so a draft can wait until the wheels have stopped.
+const CALIBRATION_SAVE_DELAY_MS = 400;
+function updateView(data) {
+  const s = data.status || {};
+  const live = Boolean(s.mode);
+  if (mode !== s.mode || !live) held.clear();
+  updateCalibration(s, data.message);
+  updateSettings(s, data.message);
+  updateOrbit(s);
+  mode = s.mode || "idle";
+  paused = s.paused === true;
+  stamp = s.stamp || 0;
+  const phase = live && data.phase ? el(data.phase) : null;
+  if (phase !== active) {
+    active?.classList.remove("active");
+    phase?.classList.add("active");
+    active = phase;
+  }
+  el("raw").textContent = mode === "task" && data.phase_label ? data.phase_label : "—";
+  const names = {idle:"Idle",task:paused ? "Task paused" : "Task running",manual:"Manual control",calibration:"Calibration trial"};
+  el("connection").textContent = s.notice || data.message || (!s.ready ? "Waiting for camera and IMU" : "Connected · " + names[mode]);
+  el("fps").textContent = live ? s.camera_fps.toFixed(1) + " FPS" : "—";
+  el("processing").textContent = live ? s.processing_fps.toFixed(1) + " FPS" : "—";
+  const yaw = (s.yaw_rad ?? 0) * 180 / Math.PI;
+  el("yaw").textContent = live && s.yaw_rad != null ? (yaw >= 0 ? "+" : "") + yaw.toFixed(1) + "°" : "—";
+  el("hz").textContent = live ? s.heading_fps.toFixed(0) + " Hz" : "—";
+  el("elapsed").textContent = live ? s.elapsed.toFixed(1) + " / 120 s" : "—";
+  el("ultrasonic").textContent = live && s.ultrasonic_available === false
+    ? "Offline" : live && Number.isFinite(s.ultrasonic_mm) ? (s.ultrasonic_mm / 10).toFixed(1) + " cm" : "—";
+  el("start").disabled = !live || !s.ready || mode !== "idle";
+  el("pause").disabled = !live || mode !== "task" || typeof s.paused !== "boolean" || (paused && !s.ready);
+  el("pause").textContent = paused ? "Resume" : "Pause";
+  el("reset").disabled = !live || mode === "task";
+  el("switch").disabled = !live || mode !== "idle";
+  el("manual").disabled = !live || (!s.ready && mode !== "manual");
+  el("stop").disabled = !live;
+  el("quit").disabled = closed || !joined;
+  el("manual").textContent = mode === "manual" ? "Take over · ON" : "Take over";
+  el("manual").classList.toggle("on", mode === "manual");
+  el("switch").classList.toggle("blue", s.team === "blue");
+  el("switch").textContent = s.team === "blue" ? "Switch · Blue" : "Switch · Red";
+  if (!live || !data.frame) {
+    frame = displayed = 0;
+    el("shot").disabled = true;
+    el("camera").hidden = true;
+    el("waiting").hidden = false;
+  } else if (!loading && frame !== data.frame) {
+    loading = true;
+    frame = data.frame;
+    const next = el("camera").cloneNode(false);
+    next.onload = () => {
+      loading = false;
+      if (frame !== data.frame) return;
+      next.hidden = false;
+      el("camera").replaceWith(next);
+      displayed = data.processed ? data.frame : 0;
+      el("shot").disabled = !displayed || saving;
+      el("waiting").hidden = true;
+    };
+    next.onerror = () => { loading = false; frame = 0; };
+    next.src = "frame/" + frame;
+  }
+}
+el("shot").onclick = async () => {
+  if (!displayed || saving) return;
+  saving = true;
+  el("shot").disabled = true;
+  el("shot-status").textContent = "Saving…";
+  try {
+    const response = await fetch("shot", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({client, frame:displayed})
+    });
+    const result = await response.json();
+    el("shot-status").textContent = response.ok ? "Shot saved" : result.message || "Save failed";
+    el("shot-status").title = result.name || "";
+  } catch {
+    el("shot-status").textContent = "Save failed";
+  } finally {
+    saving = false;
+    el("shot").disabled = !displayed;
+  }
+};
+function schedule(delay) {
+  clearTimeout(timer);
+  if (!inFlight && !closed) timer = setTimeout(exchange, delay);
+}
+// A new press may interrupt a poll, but never the preceding release.
+// The server rejects older sequence numbers even if an aborted request arrives late.
+function sendNow(stopping = false) {
+  clearTimeout(timer);
+  if (inFlight && (stopping || (inFlight.action === "ping" && !inFlight.release))) {
+    if (inFlight.action === "reconnect") el("reconnect").disabled = false;
+    inFlight.controller.abort();
+    inFlight = null;
+  }
+  exchange();
+}
+function command(action) {
+  held.clear();
+  if (pendingStop && !(stopPriority[action] > stopPriority[pendingStop])) return;
+  if (stopPriority[action]) {
+    pendingRelease = false;
+    pendingStop = action;
+    queue = action === "quit" ? [] : queue.filter(item => ["settings_save","cal_save"].includes(item.action));
+    sendNow(true);
+    return;
+  }
+  if (action === "manual_on" && mode === "task") {
+    queue = [action];
+    sendNow(true);
+    return;
+  }
+  queue.push(action);
+  schedule(0);
+}
+el("reconnect").onclick = () => {
+  held.clear();
+  queue = ["reconnect"];
+  closed = false;
+  stamp = frame = displayed = 0;
+  calibrationDisconnected();
+  el("reconnect").disabled = true;
+  updateView({message:"Reconnecting…"});
+  schedule(0);
+};
+async function exchange() {
+  if (inFlight || closed) return;
+  if (held.size && performance.now() >= holdUntil) {
+    held.clear();
+    pendingRelease = true;
+  }
+  const item = pendingStop || (pendingRelease ? "ping" : queue.shift() || "ping");
+  const action = typeof item === "string" ? item : item.action;
+  const request = inFlight = {action, release:pendingRelease, controller:new AbortController()};
+  const timeout = setTimeout(() => request.controller.abort(), action === "reconnect" ? 8000 : 1200);
+  keysChanged = false;
+  try {
+    const response = await fetch("control", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({client, seq:++seq, command:action, calibration:item.calibration, trims:isCalPage() && mode==="manual" ? calDraft : undefined, keys:request.release ? "" : [...held].join(""), stamp}),
+      signal:request.controller.signal
+    });
+    if (request !== inFlight) return;
+    const data = await response.json();
+    if (request !== inFlight) return;
+    if (response.status === 409) {
+      closed = true;
+      pendingStop = null;
+      pendingRelease = false;
+      updateView({message:data.message});
+    } else if (!response.ok) {
+      throw Error("Connection lost");
+    } else {
+      joined = true;
+      if (request.release) pendingRelease = false;
+      if (action === pendingStop) pendingStop = null;
+      if (action === "quit") {
+        closed = true;
+        updateView({message:"Disconnected"});
+      } else updateView(data);
+    }
+  } catch {
+    if (request !== inFlight) return;
+    // Keep unacknowledged stops and releases ahead of lease-renewing polls.
+    if (action === "manual_on") pendingStop = "stop";
+    queue = joined ? queue.filter(item => item === "reconnect") : ["join"];
+    calibrationDisconnected();
+    updateView({message:"Connection lost"});
+  } finally {
+    clearTimeout(timeout);
+    if (request === inFlight) {
+      inFlight = null;
+      if(action === "reconnect") el("reconnect").disabled=false;
+      if(queue[0] === "reconnect") closed=false;
+      schedule(!pendingStop && (queue.length || keysChanged) ? 0 : 65);
+    }
+  }
+}
+for (const button of document.querySelectorAll(".buttons button, #quit")) {
+  button.onclick = () => {
+    button.blur();
+    command(button.id === "manual" ? (mode === "manual" ? "manual_off" : "manual_on") : button.id);
+  };
+}
+el("pause").onclick = () => {
+  if (!el("pause").disabled) command(paused ? "resume" : "pause");
+};
+function onKey(event, down) {
+  if (held.size && performance.now() >= holdUntil) releaseKeys();
+  const key = /^Key[A-Z]$/.test(event.code) ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
+  const editing = event.target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false])");
+  const shortcut = event.metaKey || event.ctrlKey || event.altKey;
+  // Always process physical releases before checking mode, modifiers, IME or focus.
+  if (!down) {
+    if (held.delete(key)) {
+      if (shortcut || event.isComposing || editing) held.clear();
+      if (held.size) refreshHold();
+      else pendingRelease = true;
+      event.preventDefault();
+      keysChanged = true;
+      sendNow();
+    } else if (shortcut || event.isComposing || ["process","unidentified","dead"].includes(key)) {
+      releaseKeys();
+    }
+    return;
+  }
+  if (shortcut || editing || event.isComposing || document.hidden || !document.hasFocus()) {
+    releaseKeys();
+    return;
+  }
+  if (key === " " && mode !== "task" && event.target?.closest?.("#start, #manual, #cal-run, #orbit-lock")) {
+    event.preventDefault();
+    return;
+  }
+  if (key === " " && mode === "task") {
+    event.preventDefault();
+    if (!event.repeat) el("pause").click();
+    return;
+  }
+  if (["#settings","#orbit"].includes(location.hash) || mode !== "manual" || closed || pendingStop) return;
+  if (key === "q" && !event.repeat) { command("manual_off"); return; }
+  if (!["w","a","s","d","k","l"].includes(key)) return;
+  event.preventDefault();
+  if (event.repeat) {
+    // A repeating key cannot vouch for another key in a diagonal combination.
+    if (held.size === 1 && held.has(key)) refreshHold(REPEAT_GAP_MS);
+    return;
+  }
+  held.add(key);
+  refreshHold();
+  if (isCalPage() && key in calDirections) {calKey=key;renderCal()}
+  keysChanged = true;
+  sendNow();
+}
+window.addEventListener("keydown", e => onKey(e, true));
+window.addEventListener("keyup", e => onKey(e, false));
+function releaseKeys() {
+  if (!held.size) return;
+  held.clear();
+  keysChanged = true;
+  pendingRelease = true;
+  sendNow();
+}
+window.addEventListener("blur", releaseKeys);
+window.addEventListener("hashchange", releaseKeys);
+window.addEventListener("compositionstart", releaseKeys);
+document.addEventListener("visibilitychange", () => { if (document.hidden) releaseKeys(); });
+window.addEventListener("pagehide", () => {
+  held.clear();
+  if (!joined || closed) return;
+  closed = true;
+  navigator.sendBeacon("control", JSON.stringify({client, seq:++seq, command:"release"}));
+});
+window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+updateView({message:"Connecting…"});
+calibrationPage();
+exchange();
+</script>
+</html>

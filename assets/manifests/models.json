@@ -11,8 +11,8 @@
   "files": [
     {
       "path": "assets/chess/chess.json",
-      "bytes": 4406,
-      "sha256": "b37ec37bc5b52a3423556a452de10125c0767ae57ecb30987fedcb38b3d6931c"
+      "bytes": 4551,
+      "sha256": "79d0edd98fabc1ebd6c81b569c1805146f0770f44f6e9c63d934a6dd5e211556"
     },
     {
       "path": "assets/chess/collision.stl",
@@ -96,358 +96,358 @@
     },
     {
       "path": "assets/chess/faces_hd/白_卒.png",
-      "bytes": 125843,
-      "sha256": "1e02820849b135c7a857a80b010ed9cc7ee2a5a254a2ed6e78500d2e741ffb86"
+      "bytes": 109201,
+      "sha256": "9a6b7be002083ef69b4701bb32f83c7c980aeb03334ca530fc0bc1cdad9973ae"
     },
     {
       "path": "assets/chess/faces_hd/白_卒.svg",
-      "bytes": 7771,
-      "sha256": "64127da869e3d2ce0a1898c75bc18912ffd22b766d3dec2849b5c0c6869560c5"
+      "bytes": 7649,
+      "sha256": "2214d50ab8ad988210497807378bc3402be2f63d35a3f5c746000ee51220cfbf"
     },
     {
       "path": "assets/chess/faces_hd/白_士.png",
-      "bytes": 110497,
-      "sha256": "9edc3ddf2523722c6040199ccc72ed8673b2381eee3f9d2dc2249c4c929b1f42"
+      "bytes": 97458,
+      "sha256": "6667707fa8f44b7b025a7b24c821af746f78e68195f261d24d4752e972e8c97f"
     },
     {
       "path": "assets/chess/faces_hd/白_士.svg",
-      "bytes": 5043,
-      "sha256": "a36acb9d8eddc6b05caca643acc99134054d635d3f3f78fcb496c3d221fa3e75"
+      "bytes": 4994,
+      "sha256": "15968cb5a66d0b3a177c56428d93912b98c7290f8bf586ae1d159e8bd4465ac4"
     },
     {
       "path": "assets/chess/faces_hd/白_將.png",
-      "bytes": 141751,
-      "sha256": "78a0cd692131d81801bf7fc998e6b86e0fb5aa5deca49ee1cb5d6d20a01883ca"
+      "bytes": 122525,
+      "sha256": "fa194653caad745edc1c95f0e10e4682c1c4c6c49a0c95acd838a78d62f9b564"
     },
     {
       "path": "assets/chess/faces_hd/白_將.svg",
-      "bytes": 11511,
-      "sha256": "78c0fe1d140481ff84bbc8bad6ed428f0b1b389905e0b27d6fa9e64c6acab485"
+      "bytes": 11346,
+      "sha256": "a0c9b581b25e712b3b4832ab20823ab491b7dca2071ef3fe509b8c0e3812af0e"
     },
     {
       "path": "assets/chess/faces_hd/白_炮.png",
-      "bytes": 130897,
-      "sha256": "de0ec8481c454b31493a0610bea7b514d7e0efa6ab9c9cd4147a72d2d1774667"
+      "bytes": 116538,
+      "sha256": "a5dc4f33c63269b12b4a09cb1c7eec87d04ca19cb23b6ef362b031146bc4c3ef"
     },
     {
       "path": "assets/chess/faces_hd/白_炮.svg",
-      "bytes": 9827,
-      "sha256": "8c52ebe9e544d220ede684852933bb9951a88f7f42603440648f8a2ad1fee38e"
+      "bytes": 9694,
+      "sha256": "af3eac0e4754e011fc26b8f78c963f0c98ac417d635369b8a730030cb85435db"
     },
     {
       "path": "assets/chess/faces_hd/白_象.png",
-      "bytes": 135100,
-      "sha256": "35ca3eb8f41a1a9e8a991ac698f8d9b3445d2fbe6c7a74b840acacfbb4efbe01"
+      "bytes": 118005,
+      "sha256": "756088ec0ecbb9d12ce47a7a397bca50d673c50bbc7b3480495411cf725f1f03"
     },
     {
       "path": "assets/chess/faces_hd/白_象.svg",
-      "bytes": 10016,
-      "sha256": "3b1f655b44aa3518e26bd99cdd94bd536b5479d782bbd8fc968bf9165b80014a"
+      "bytes": 9841,
+      "sha256": "61d12d5d0ae437ae9a4211486b03e81a5c404a83fecab8b57904924970034b8e"
     },
     {
       "path": "assets/chess/faces_hd/白_車.png",
-      "bytes": 128088,
-      "sha256": "f968f3e153a6f106779e17ec7c4f2c9366efc6dc52758dc3c0d53cda3f4845bb"
+      "bytes": 111675,
+      "sha256": "39e66663d2e1f461a7783f4609bf7055cfac2e9e31bbc8199cfe26ead72899a1"
     },
     {
       "path": "assets/chess/faces_hd/白_車.svg",
-      "bytes": 8765,
-      "sha256": "3b2ef1a9cff682f798ca31f3d0ce78ec9d6dada2f7ef8852c66fcbfa3b419295"
+      "bytes": 8666,
+      "sha256": "bb6b64fb4354d69a21c7a20dfc4d24f6707787d822f1d53593f0ac00e51f7d31"
     },
     {
       "path": "assets/chess/faces_hd/白_馬.png",
-      "bytes": 127100,
-      "sha256": "329a678c7cd936e326c3b62009ab5161e8b11cfbeb137417ce5732f090de6754"
+      "bytes": 112021,
+      "sha256": "b9d6af3ba384f98387ae5353e269f3f276f0746bd953a844acc6bed976eb9c3c"
     },
     {
       "path": "assets/chess/faces_hd/白_馬.svg",
-      "bytes": 8337,
-      "sha256": "1479df2066f527fc5a361fa6d431ecb449301bbc288297e15b708a8152e690a0"
+      "bytes": 8217,
+      "sha256": "15b789a55b0ad1c9fb54a65c774f474329102aeb43c6485b25bf175a2aa13510"
     },
     {
       "path": "assets/chess/faces_hd/红_仕.png",
-      "bytes": 93010,
-      "sha256": "3befb5902951f1eb2a9ea326d1cd353094879e4e30b4f0dfb8350eb6418a9151"
+      "bytes": 83679,
+      "sha256": "22af8b0ac9bd8a23c72f1f4197de211abce711ab4aa5ba713ac39aed5ca0fd70"
     },
     {
       "path": "assets/chess/faces_hd/红_仕.svg",
-      "bytes": 6033,
-      "sha256": "bbcd8be5fecc5581a6b71ea7bed3431df97c3e68fdbe89ed9bf44b4813ac601a"
+      "bytes": 5939,
+      "sha256": "2c99494cc1cb8a4ef941b672521e9619006c4dc6e5b79903fadf13676428a96d"
     },
     {
       "path": "assets/chess/faces_hd/红_兵.png",
-      "bytes": 96140,
-      "sha256": "8d4c257ca5d11376b6932eff7ee3443fb218b86e7551fb582c5aaf66d77f5b76"
+      "bytes": 85821,
+      "sha256": "b9c686d8368ac7af7e622a7fb922147a0aab6c651940310ca8604f5a9af06e94"
     },
     {
       "path": "assets/chess/faces_hd/红_兵.svg",
-      "bytes": 6388,
-      "sha256": "e6987e7bc6f3663d1c087677ec1faf1c3e92836cbd808dcb66e54742b3817f31"
+      "bytes": 6275,
+      "sha256": "218e6054d4ae0e8c416a5e6c62cf63b66bc192a043bdce0efd6efcf0c19d5784"
     },
     {
       "path": "assets/chess/faces_hd/红_帥.png",
-      "bytes": 100920,
-      "sha256": "767ce078a1dc7161fb842d6016a8ec745a979c7b82157aecbc83fa544f3530f6"
+      "bytes": 90016,
+      "sha256": "d7971cdbbf13800af965df3b352f88200bae401072ee4ca2c63e4cf30dba2b70"
     },
     {
       "path": "assets/chess/faces_hd/红_帥.svg",
-      "bytes": 7763,
-      "sha256": "c60253ef7f7e71307d6e7f156744e79f6b9846e3a0a3f58966fc9662deaaea1c"
+      "bytes": 7655,
+      "sha256": "a2b848526dc1845b2a2ebf46c851d01246fe5e1f8c961f025a0fc7389d1227f7"
     },
     {
       "path": "assets/chess/faces_hd/红_炮.png",
-      "bytes": 102698,
-      "sha256": "4a1b5af9a6c28de92b1f44afc62731cdf8269ff12319872faa7ea205063e5248"
+      "bytes": 92044,
+      "sha256": "e9fecd587e2c8f5b5facba43184530f7599daaf4675acfd7e7372276b3b7985e"
     },
     {
       "path": "assets/chess/faces_hd/红_炮.svg",
-      "bytes": 8414,
-      "sha256": "f277a58672d62ccb3308bf429e76ed797a282538d9662258a3aa604ad5ab2ce4"
+      "bytes": 8318,
+      "sha256": "053f8f9339682bc174e8ec85c31bb34f82c2a1eaf21006caaa8e20388e995986"
     },
     {
       "path": "assets/chess/faces_hd/红_相.png",
-      "bytes": 101645,
-      "sha256": "dec511adf7a03a1e22613ac619d5b92da505d6b0e70db503d34d91ea16564088"
+      "bytes": 89769,
+      "sha256": "763a94ca29c3bc4dcd1a7027397f4217dc64e8582040799d1c60dbf7f2f67dce"
     },
     {
       "path": "assets/chess/faces_hd/红_相.svg",
-      "bytes": 7618,
-      "sha256": "0b700b3407c9a0f495a1cdc5e2596d63ec544c2a1281feff3cda837b17e6e054"
+      "bytes": 7496,
+      "sha256": "1a43fc2972897db02a719ba9df2eda0dd96501191920ac43f5be525acb19078a"
     },
     {
       "path": "assets/chess/faces_hd/红_車.png",
-      "bytes": 100581,
-      "sha256": "ee662c03ef301b71813aa4710a46bf5a6fe2d2c3a38ee96cdd783022ac196881"
+      "bytes": 90618,
+      "sha256": "eb47ba06cce9c1d809207ed217e1a2e812ab95a3090020b3478d4540e0b2eeb4"
     },
     {
       "path": "assets/chess/faces_hd/红_車.svg",
-      "bytes": 7440,
-      "sha256": "8416018c190789c6e5c3798d6ac3944cf6b8ffbde3b2ceead3e2d55b948020a2"
+      "bytes": 7347,
+      "sha256": "e08ffac697b6d09e203d34b69f0df70833f690bb59107b1e856b05d5bc4fe8e3"
     },
     {
       "path": "assets/chess/faces_hd/红_馬.png",
-      "bytes": 100773,
-      "sha256": "f2dd56aef8ada8f188e444ebd5e2d1eba0283c4369d5b88036d7052690ec994b"
+      "bytes": 91900,
+      "sha256": "5948e720357ddbbee34106b41ab9b49463539b6535f04d4975fa6121a9ef35ef"
     },
     {
       "path": "assets/chess/faces_hd/红_馬.svg",
-      "bytes": 7844,
-      "sha256": "85f88a7f27864c35a023a0d6599df518eb60955a6d18f069a6adc2b989457c4e"
+      "bytes": 7695,
+      "sha256": "6809888266a7fb6404124f40fe8918ec11a00dabe42c6b1aa1cb5be85f638603"
     },
     {
       "path": "assets/chess/glb/白_卒.glb",
-      "bytes": 313080,
-      "sha256": "fef41e38cf47998127188e10457c393e63d67a772e3a6e2e1fdb81ed01a1bf9d"
+      "bytes": 417468,
+      "sha256": "d85a62cdd90e930680720f3045f7c08d25a9624915301fe66a0f90547a31d7d5"
     },
     {
       "path": "assets/chess/glb/白_士.glb",
-      "bytes": 260088,
-      "sha256": "d709157e8cb5302e3aae32933fa7d5691e9e00f3d16c39c976f97979cd39f1d1"
+      "bytes": 346908,
+      "sha256": "d7ab8a9e5e982414d5bb1db54723916c9a827632c40c84ff26808f6a686585eb"
     },
     {
       "path": "assets/chess/glb/白_將.glb",
-      "bytes": 381436,
-      "sha256": "5de3df3a51a5d9cb4634b2010294b551c65d60f8fcb02df71bf7ac85a1884569"
+      "bytes": 508764,
+      "sha256": "b8735c2108b4105afbef99e816547aa8378e1c5831da352f20f1dabffba595bd"
     },
     {
       "path": "assets/chess/glb/白_炮.glb",
-      "bytes": 351484,
-      "sha256": "b12440cb60a8ab07684f45948037e6bd6cd664b69090e55683ee365b3dab30c2"
+      "bytes": 468728,
+      "sha256": "54dd19895b86d7c9b9333bdf7576ad3a5d92edaa1796c37c43b51ec780c68014"
     },
     {
       "path": "assets/chess/glb/白_象.glb",
-      "bytes": 358296,
-      "sha256": "7e170df93e3a2a6f0cc44dc5ca759a65d5d9bb94c6882ccefbb0ed53d935d062"
+      "bytes": 477660,
+      "sha256": "6997ed612ad05bf437c73e62c00620510d68aef58b8e0ed1773fcfeac0f8cd46"
     },
     {
       "path": "assets/chess/glb/白_車.glb",
-      "bytes": 333724,
-      "sha256": "7ec2b884ebc8dc19c60f47a2e58694b40103d2782aaa4120519811afc2ab1e0d"
+      "bytes": 444920,
+      "sha256": "1c6df1950f0a26050a4d5156c48f7349351d9604af1673e82662dcff37acdfe1"
     },
     {
       "path": "assets/chess/glb/白_馬.glb",
-      "bytes": 325660,
-      "sha256": "75445845d0778a76fb96bcaf89d3bad796dc7177ce4d789c247dfd9aa0f59844"
+      "bytes": 434268,
+      "sha256": "c3c0d33188f853b3a7e4f0cb60c551ee2f6c41ef5d227352e925d9cb72c6a59a"
     },
     {
       "path": "assets/chess/glb/红_仕.glb",
-      "bytes": 277564,
-      "sha256": "722db1d7216358d27bc2824b5d310e8cac4468250966ff9c8ece14a52525669d"
+      "bytes": 370240,
+      "sha256": "39d4482d7c19a809d062e1fb7fcc2b6147b2887bc7f9a9aa168670b6cc2918f3"
     },
     {
       "path": "assets/chess/glb/红_兵.glb",
-      "bytes": 286396,
-      "sha256": "2dac39af736908ea3781e59a08538c1237c3c19b32bd431ba5758846ea168c40"
+      "bytes": 381948,
+      "sha256": "8c0075828b1701dd133ad5fb4c8925833e4de944c961c58acaca6ed284e50fef"
     },
     {
       "path": "assets/chess/glb/红_帥.glb",
-      "bytes": 312412,
-      "sha256": "ee4f5239b01fb848d7d018194baef01efd78bf8e0e8f7928e9102d81a49a77a9"
+      "bytes": 416604,
+      "sha256": "712bf86186eb712dbe1ec6f2f13657498fb4702351a2b0b2fcc4ad7097445f6c"
     },
     {
       "path": "assets/chess/glb/红_炮.glb",
-      "bytes": 324604,
-      "sha256": "d0dee45886bc761d563f7a1931293638e7190582b89612411dd84db6a8f82cab"
+      "bytes": 432924,
+      "sha256": "dd3bacb06c8d5621cbab57dc113c979358df1d9d25efe8780b9a9287a005812e"
     },
     {
       "path": "assets/chess/glb/红_相.glb",
-      "bytes": 309724,
-      "sha256": "2d64bc67118e9a9b46ecae053c4836bc2486e0a5faaafd0078a159daff96500a"
+      "bytes": 413056,
+      "sha256": "a4b14fcf50617e8d489dd412fadc3b9c9ef1c80c269649ed5c7d78403af60fad"
     },
     {
       "path": "assets/chess/glb/红_車.glb",
-      "bytes": 307228,
-      "sha256": "47af105fde9089305b1ef868bf8d459b5fae9d49edb67392664f1fcb0266a85f"
+      "bytes": 409696,
+      "sha256": "62686eb1be83aeda7f093aeb81a2501b05a5a78355482f9d0aa9883c38b65dc4"
     },
     {
       "path": "assets/chess/glb/红_馬.glb",
-      "bytes": 316348,
-      "sha256": "8645af742cfc92d13d8797d2de143b2048956e2a0600e8a99c676d904ddae626"
+      "bytes": 421884,
+      "sha256": "95d9bb311159274fdbbcd2eae30871f4b71b4346cfe7a41733a764aa0735d1c1"
     },
     {
       "path": "assets/chess/preview.png",
-      "bytes": 227905,
-      "sha256": "7add6bb52e84b06e53ddf4e553eef96964832e6f83d0702d61e5eab9c8d0cb74"
+      "bytes": 185299,
+      "sha256": "cfb54d6ecf38d528c837352f70be6c09af5f8daa74e53fb09c5729eff31f2dbe"
     },
     {
       "path": "assets/chess/step/白_卒.step",
-      "bytes": 4294759,
-      "sha256": "505d0acb052ccd0283fb79bd8640850f8fbafee806857d10dfbae4a4b4aaeac5"
+      "bytes": 4293456,
+      "sha256": "a01ed340cd8cff97d95a8a8ddd4f417e814353af6106434db3a56759cfe2e280"
     },
     {
       "path": "assets/chess/step/白_士.step",
-      "bytes": 2742717,
-      "sha256": "7d765d6f26f9d8b31da069be856e1bc742e507fd14acb0bc761ce1d6f8cf92c5"
+      "bytes": 2743374,
+      "sha256": "49d6f803611ca56bf9a6f63ed2cf4afa1551245780229f247873c7f05c2ae4d6"
     },
     {
       "path": "assets/chess/step/白_將.step",
-      "bytes": 6354114,
-      "sha256": "b3e683c2e7d3381f4d6b077d4f45f7e98660848accc32230b347b2a871c4b715"
+      "bytes": 6352564,
+      "sha256": "0c35cf4187c4ddb67d021155cbf9fdc940d1aad0996f2c207fe8e1acc1731481"
     },
     {
       "path": "assets/chess/step/白_炮.step",
-      "bytes": 5431530,
-      "sha256": "f302c1c70bfd3eabc35d22a9eff5a8bf13c20f0b9db4a8f6cff7a2a68d09e614"
+      "bytes": 5430427,
+      "sha256": "00c00157874051e09fda17900c265428a331a65b1de8237d5c9308721b7a50fa"
     },
     {
       "path": "assets/chess/step/白_象.step",
-      "bytes": 5622468,
-      "sha256": "c1595263b3ebcc765312a7c9bc69d363c24c44eb52d120baa05cec51621518bc"
+      "bytes": 5621336,
+      "sha256": "2701b2efb1c176ad6c21fcec0a07434e9375298b2ee20eb35b58aeac7727a895"
     },
     {
       "path": "assets/chess/step/白_車.step",
-      "bytes": 4898654,
-      "sha256": "c1d5f2a7e8deff5352296311bd14f032375587e62c820dddb2a5c37057e4f7ff"
+      "bytes": 4898704,
+      "sha256": "fc87b924f1d9b3eb3bad3cad043ded10940da27df04976bf5351db54185f46f0"
     },
     {
       "path": "assets/chess/step/白_馬.step",
-      "bytes": 4667579,
-      "sha256": "f03bab124475974a5efb21d5f11622075b17e5d67ee8285696c8f6e1b2181b14"
+      "bytes": 4667765,
+      "sha256": "01c2c8fc82e4328527e2b36a2238ceee1a9b7b180536ca32cd9f9a76bec3bba9"
     },
     {
       "path": "assets/chess/step/红_仕.step",
-      "bytes": 3261252,
-      "sha256": "dfbc2930e0ca7b574a6ed6db6f70b76ff4d9133c09cd7671bc77a10cf0f5ec62"
+      "bytes": 3260414,
+      "sha256": "11fe21033fc27baf11a238e170b8ab1fd6901e7c676ca3a24562580bf2ebccb3"
     },
     {
       "path": "assets/chess/step/红_兵.step",
-      "bytes": 3516939,
-      "sha256": "8a52b2fc1dcdfa1200006b16686651e86ee6cc1ee97d9e4d68199acb10ca0ad6"
+      "bytes": 3516103,
+      "sha256": "c52cca8e4c338118a7f3a6b4d17bb40c0382a3495ecb6fe5647b2f93892dcd66"
     },
     {
       "path": "assets/chess/step/红_帥.step",
-      "bytes": 4279114,
-      "sha256": "cf2184d032fd6f1e27de390cccb5083f4df51c07110f1e719edc1f79924bc60e"
+      "bytes": 4278602,
+      "sha256": "54f93a54e2b7f5405c1063a07c3ae36132718a2172dece9b4a006a46dfc13fa8"
     },
     {
       "path": "assets/chess/step/红_炮.step",
-      "bytes": 4641498,
-      "sha256": "df4bcffa4f6c77361de442c42700db72189274dfb667699e9fe9d820f1e78041"
+      "bytes": 4641041,
+      "sha256": "f8890e7e34b87b1d4b13ec8b621502db596d6123a8a4841e6a67a717865b577f"
     },
     {
       "path": "assets/chess/step/红_相.step",
-      "bytes": 4201386,
-      "sha256": "90e8118a17d9216582e05e11e603144943ae639177c21f2731bab35a6f451116"
+      "bytes": 4200635,
+      "sha256": "81a7fa0a9bf0fff821e78cf9d3aa90b281e9f271dc5155ef3d9c351752d4b02a"
     },
     {
       "path": "assets/chess/step/红_車.step",
-      "bytes": 4125452,
-      "sha256": "4fcda76b8a5dafffca3884a55f261311128167b6342c3813d28161c7feaf4273"
+      "bytes": 4124233,
+      "sha256": "45e9b8e6ac5e301eb07e212cdbaa282575111b95fbb36880d2f0599a4029dfc5"
     },
     {
       "path": "assets/chess/step/红_馬.step",
-      "bytes": 4397028,
-      "sha256": "b8c481909f09a361b915185a2bbecff79b922ea57cd7a79873105e2a8e2c1d63"
+      "bytes": 4396340,
+      "sha256": "30c3fc00bdad91c728124493b32f0f0df95fd7fde4c7dd6fd9fa14953d5e9c2d"
     },
     {
       "path": "assets/chess/stl/白_卒.stl",
       "bytes": 597284,
-      "sha256": "cb07c8e56325d73e7035f9cdaced402e962c74f8cf9d69fefb4264c77ec5bf1d"
+      "sha256": "097b77b248107b030f72433c112b63d36ed95631ee76f0050e5f6c9b733031b9"
     },
     {
       "path": "assets/chess/stl/白_士.stl",
       "bytes": 524084,
-      "sha256": "6a1b42fe4dc6d9e51476227c21b9bde5bc617444dff927652b5d934ccd94eba4"
+      "sha256": "7e366edc1122487b8399d48a3b4cc940506cd3610dae40e15afa7f5a472b688d"
     },
     {
       "path": "assets/chess/stl/白_將.stl",
       "bytes": 692884,
-      "sha256": "f7e8aa9ffb008d45ecb1836f1cea396a0ac9cd781d3e0480ade5e0c37fcd67a3"
+      "sha256": "a5d6b288467ba3fa851c547760da9624caf9d696db770b42e24dcc1b132519bb"
     },
     {
       "path": "assets/chess/stl/白_炮.stl",
       "bytes": 650884,
-      "sha256": "625418775f31c14d1af514a195ecdcaeb2f18c51b186f1389a20d5f4671249f7"
+      "sha256": "70f118dc56336fbd797b8051503dc979f42d042deee1dc8fda3cf6a655078133"
     },
     {
       "path": "assets/chess/stl/白_象.stl",
       "bytes": 659684,
-      "sha256": "947035c2067124c5a0a219bccb2431b88f689181741d1de9eab6458ee56deeb2"
+      "sha256": "42afb0c2cad7513f7c31241ce776c87d7497dc473f557d79317b6bd3320dc293"
     },
     {
       "path": "assets/chess/stl/白_車.stl",
       "bytes": 625684,
-      "sha256": "06e7ea089c31f5f0fce78e0bdcb5945f6437e7432c936fc63169f16014777e13"
+      "sha256": "04a637965f9ccd11eac9c958f9a5d7cc637c8d8f1fd5cdf2d010bac2b830d28a"
     },
     {
       "path": "assets/chess/stl/白_馬.stl",
       "bytes": 614884,
-      "sha256": "59ed5cbdecccf38cbec0743bf38b4cb54da37762d60e76668f77050b83e9c8b1"
+      "sha256": "fe17b302a92292e0b8e2e89eb6b93818c5031596be09d7e8fc905909ff7ec69e"
     },
     {
       "path": "assets/chess/stl/红_仕.stl",
       "bytes": 548484,
-      "sha256": "efa4ba6cbb5b767973af7e8e8710cfa0845a25dbe624f5c8f9a53293740055d9"
+      "sha256": "0d3e878ff7c7d03fa6c6503debb9ed4693b1939dca55512dfb5de8a34670d5bb"
     },
     {
       "path": "assets/chess/stl/红_兵.stl",
       "bytes": 560484,
-      "sha256": "51d2278b0d1e50d10cf15684bc0e4fbdcc74c02f6ed0d34a7fb097db463414a2"
+      "sha256": "f9a66f1202d662abb48c02b89444c00b3e786b83f30a300a1707d954a155e616"
     },
     {
       "path": "assets/chess/stl/红_帥.stl",
       "bytes": 596484,
-      "sha256": "1da0b5cc30be6bde243bb99919feb84187921b9e5dc647f2e57a65616cd9018d"
+      "sha256": "890c9d76cd865bd8b51a9fcf2482478f755f453a1856ea513b36c377312ddb54"
     },
     {
       "path": "assets/chess/stl/红_炮.stl",
       "bytes": 613684,
-      "sha256": "1ff861ab159c40a3634d807c8923a459de5295dc340687ddf1348c781c741a04"
+      "sha256": "21574707dada54d6380d52d571620bc77873df6d7f926e3420b494cf593b7917"
     },
     {
       "path": "assets/chess/stl/红_相.stl",
       "bytes": 592884,
-      "sha256": "3e4d1b7f31e3d48a82c8a5126ee92129b79081155fac586b1cd705f5f0eb4a23"
+      "sha256": "3f7d3d05aa135a02a4be67fffb72e25a723e336cef998d7a2575010b506e9957"
     },
     {
       "path": "assets/chess/stl/红_車.stl",
       "bytes": 589284,
-      "sha256": "0536bd83596908d1a6e7e5bfa61c7375885ad5da965c89e8652058dadf1b904a"
+      "sha256": "e5885d071a0a73d6e0e7fa0d7fe6b372e9abd673d5e2bdd5d97e8f6c79a72e64"
     },
     {
       "path": "assets/chess/stl/红_馬.stl",
       "bytes": 602084,
-      "sha256": "547a053ce6bfe08784b078caf3729e0e0b0a98df281ac6505ac7889cba7705cb"
+      "sha256": "a77064cace6a98b2d16646d299a86f05cb2bd0cf8357c0e8a6c29158abc971f5"
     },
     {
       "path": "assets/field/field.glb",
@@ -596,218 +596,218 @@
     },
     {
       "path": "sim/resources/chess/chess_manifest.json",
-      "bytes": 42979,
-      "sha256": "5b3174c7cb9bc014fbf5081fd8f531d572a55de5c5faab6d2003aba76b6f74b6"
+      "bytes": 42755,
+      "sha256": "dd3bcfb06b8557ce7ace0164714528a4a8b34b1af742c947f47bd92de17f3837"
     },
     {
       "path": "sim/resources/chess/visual_00.obj",
-      "bytes": 413855,
-      "sha256": "480e3da9b0b990a6054b1f60283ba95c2764338654436d7e15ce43015ec9c8ac"
+      "bytes": 413859,
+      "sha256": "f1aa3c96b9c0f9caa1f1ce851b4fd77e5026ed11a5cdeb96e882ef48f476e6dd"
     },
     {
       "path": "sim/resources/chess/visual_01.obj",
       "bytes": 135552,
-      "sha256": "e7476b390532bd1bbdb329133c89acd2842c92f0915a75bf6d3d7d2e472ac613"
+      "sha256": "ad599d5bdbe63643f3ccbcb2950f6d3f2bf48b0c86d13046042190938bf8c87d"
     },
     {
       "path": "sim/resources/chess/visual_02.obj",
-      "bytes": 40197,
-      "sha256": "b5ab453c0a4b8616e5e93261a266dc57e03117b2e8bdc7eacdd580183395eb29"
+      "bytes": 40196,
+      "sha256": "fd5e9f186b06b4d90998b0de6f86d769f4eab9e826627b11808d714c29cddabe"
     },
     {
       "path": "sim/resources/chess/visual_03.obj",
-      "bytes": 380155,
-      "sha256": "0dee3b4b82faa881f6fcbfff845c4150c589b8a3a7d920457d22ef2a825e8baf"
+      "bytes": 380159,
+      "sha256": "b3c228d449f1d503dfd6817d1372d5c7bbad13ba35091e2e05e545d69f8b9278"
     },
     {
       "path": "sim/resources/chess/visual_04.obj",
       "bytes": 101493,
-      "sha256": "e92898d4fd9966d82b41528d257cb37382ae988df3ba7ebe6a2bc76ef4b235ef"
+      "sha256": "e9135a4dd4e74edcdbb3f8ca712b610310571603eb7c400b8bfd0ed3899a92c4"
     },
     {
       "path": "sim/resources/chess/visual_05.obj",
-      "bytes": 40198,
-      "sha256": "2c4ebcad843995e53b50d515bfcd4c1d0c8fd09c0fd2a48398d33d0fe85a60ec"
+      "bytes": 40201,
+      "sha256": "2666f416424fb1f697e0ecf05f15ef8abed8fdfda5f44acda9bc1ca764b48ad1"
     },
     {
       "path": "sim/resources/chess/visual_06.obj",
-      "bytes": 411331,
-      "sha256": "16419408a9bcb14daddae35399fc4a01e9e7c7098df3c6281d78a1347c3162fe"
+      "bytes": 411335,
+      "sha256": "094e9f78a9c1f0a67181145882d895e2bff78fe8d1b7314b17e4f1d8a26fed22"
     },
     {
       "path": "sim/resources/chess/visual_07.obj",
       "bytes": 132926,
-      "sha256": "51aaf5fef527099c0291c6080ea1867ad410b090daeb6095bce95f34dcbd6dcd"
+      "sha256": "75412b3dcbf564dd4c29efb2f0398507c34ad50f488eb2911ede5e270215267f"
     },
     {
       "path": "sim/resources/chess/visual_08.obj",
-      "bytes": 40199,
-      "sha256": "733dd1689b8e7ab9a62d5693d4598a3b4f76ce86a25daf2379283c80208d0cfb"
+      "bytes": 40196,
+      "sha256": "cc5d16a89ace431b155697c1d4b75e482107867e0be8f4afd17a37ce8d57d71d"
     },
     {
       "path": "sim/resources/chess/visual_09.obj",
-      "bytes": 408771,
-      "sha256": "60eb1db2c334899658c886daf2c7f740c526d0fa61af626c9ac3626a895c2d2c"
+      "bytes": 408775,
+      "sha256": "175d5433edc5c4fe18f419bb27306f7d8044349e1fb6307515484cc9b4f03ce4"
     },
     {
       "path": "sim/resources/chess/visual_10.obj",
       "bytes": 130480,
-      "sha256": "4453b2d654a6e7b3dc0fe092f03db00ee356e2ad6de37a4bbf2b707d2d10a2f0"
+      "sha256": "2c5f0127f77b6b804b26ce43362095277d8abd67e208ff15e605a6a0f5e2220d"
     },
     {
       "path": "sim/resources/chess/visual_11.obj",
-      "bytes": 40196,
-      "sha256": "a9f790ba7890494bbef93c4d41e19fc6dbd70384c6b856ac8dac2f69540eca85"
+      "bytes": 40195,
+      "sha256": "d35dad1509a46a84146a9e3a9502b8e9c359ebf3ef95dc7c889fb4c2b12d2688"
     },
     {
       "path": "sim/resources/chess/visual_12.obj",
-      "bytes": 418175,
-      "sha256": "f29fefcfcb16ecc78152d309bcbafc9ae8393909452d8c4a011c5515084e669a"
+      "bytes": 418179,
+      "sha256": "9af32e1c5ace3e0fd78c415fe2479506f38fbfe40e2c0efa12918b064eadcdb4"
     },
     {
       "path": "sim/resources/chess/visual_13.obj",
       "bytes": 139803,
-      "sha256": "f2f10e2b79051a8b070763940be96394efc6400a44a598b21d5c5f154981debd"
+      "sha256": "01d3067603c9049b270356729e0b61f8cd4116c9e46a293e63f2e23a710fb5cf"
     },
     {
       "path": "sim/resources/chess/visual_14.obj",
-      "bytes": 40200,
-      "sha256": "dd86a248dfa96f3ae51b53216eeeb96ef0178492609c92d626f5ad00ca2531f9"
+      "bytes": 40202,
+      "sha256": "39a56e414b3e3ba4da8c3a39c49f90cfb8d2cdddf278745f7edc085f41fc83a7"
     },
     {
       "path": "sim/resources/chess/visual_15.obj",
-      "bytes": 426027,
-      "sha256": "0e06aee5e6bfe318c55bacce3a48c41a5e621cc3db65a1b2722eaeb488173216"
+      "bytes": 426031,
+      "sha256": "25d5ca705dda14212dbaef14e55e58ae183cc8ffa5588ed8b013fb540ce9884b"
     },
     {
       "path": "sim/resources/chess/visual_16.obj",
       "bytes": 147493,
-      "sha256": "1f9866ecd544198b958ca4b51f98b5f04499aaaec7ce375f0d1579962300567d"
+      "sha256": "010fabee82bc1de3aeafe6f7124277064b1600e7a9af651d6a34afbabe64b62b"
     },
     {
       "path": "sim/resources/chess/visual_17.obj",
-      "bytes": 40196,
-      "sha256": "a883dbececbc239e707992b4d4a6b0d7742340bb6926185c4439ea7b246a6d3f"
+      "bytes": 40197,
+      "sha256": "e02aef0a485a195b7945209f66361ed90ab57ac2ba4c37ab1fd6771bc5693e43"
     },
     {
       "path": "sim/resources/chess/visual_18.obj",
-      "bytes": 388719,
-      "sha256": "20637c7bf359d7e1f5a8aa45b9a8e9095e4c4063c1f5b2b3f95b1fe7c6ae33eb"
+      "bytes": 388723,
+      "sha256": "654401da68a597030b8b50e4a2a1b262a7687666f293b05c66c331c64dcfb5af"
     },
     {
       "path": "sim/resources/chess/visual_19.obj",
       "bytes": 110299,
-      "sha256": "f505496888bb066a9ff9271319eb24d06c56e1aa2670cfd4c65b01d15fd7021d"
+      "sha256": "97e657ab72b459ab319b3f28634b47ec94391f7ddcad4e0035a00a8079bf8503"
     },
     {
       "path": "sim/resources/chess/visual_20.obj",
-      "bytes": 40196,
-      "sha256": "0be7f856767c2089617ef709d6cc046e50099300d351bd3a7efbb7edd739eb63"
+      "bytes": 40201,
+      "sha256": "2a903af7f7bb72427a69c5bd7db4b10b3f660e820540e739f125d1d92e76a986"
     },
     {
       "path": "sim/resources/chess/visual_21.obj",
-      "bytes": 481839,
-      "sha256": "6aac6694502eec4b4d537ba322d515086992299d8133fd2aba9f783efb9387fb"
+      "bytes": 481843,
+      "sha256": "a74fa1abd6942fe6cbbe272b11a88e1e753f889a8fb8ec8f0e8298bdafd8daf5"
     },
     {
       "path": "sim/resources/chess/visual_22.obj",
       "bytes": 203039,
-      "sha256": "afbced70ca25d511223e1a20678d696da422f03942c0c2a648cddc5afeeaa084"
+      "sha256": "a92d95516f53a234e4314fab1b6868504d42f84650f9e6a18ed38ee0f5a9420d"
     },
     {
       "path": "sim/resources/chess/visual_23.obj",
-      "bytes": 40200,
-      "sha256": "4606af363f3c8ae96254b091b312803165d7ba77e52f5425144de5a129a51085"
+      "bytes": 40197,
+      "sha256": "e58617fb5b35e0c41cb6c035bf2944be4df92238c9bf4815f1b9806926da0e7e"
     },
     {
       "path": "sim/resources/chess/visual_24.obj",
-      "bytes": 363039,
-      "sha256": "6abb2bf761b363565d511165c49c6dccfa9396abd7031cf29bf6d177918675b0"
+      "bytes": 363043,
+      "sha256": "c30ec8e7b865791bf4eeb687c0af90dc74b3af3c7136f896d03b8fb3375942cc"
     },
     {
       "path": "sim/resources/chess/visual_25.obj",
       "bytes": 84480,
-      "sha256": "9db87110b89eb4c3ad18e3b1203d316c375e0ae9c3a92405651bbd0c5190563b"
+      "sha256": "249eb245cf359fadad21551c0a63c09334953047710832b581aef92078192d57"
     },
     {
       "path": "sim/resources/chess/visual_26.obj",
-      "bytes": 40195,
-      "sha256": "90182c246fd9a673593366ae18246c154914a4ddc4fe043388b9856b14b771d6"
+      "bytes": 40197,
+      "sha256": "0857a96559c6ca57b847746390364c573cb82a7a2923dd8509ec656335386553"
     },
     {
       "path": "sim/resources/chess/visual_27.obj",
-      "bytes": 458707,
-      "sha256": "86489f5050150b415bc13d8845ed69eb4b3454ad97d0091620377e0806d6b8bb"
+      "bytes": 458711,
+      "sha256": "481a90e2e6abc737c6e8058ae4551bf94fa03985a171c1cf0cf45411a4f4d8e4"
     },
     {
       "path": "sim/resources/chess/visual_28.obj",
       "bytes": 181040,
-      "sha256": "1292934f03164e3ca8f19b09cde245226f922e43bfe37178a07a5d06fd94d36b"
+      "sha256": "fa4c436ea84f467a55543d711a735577f0c9d750d541bdcef903242915a4f944"
     },
     {
       "path": "sim/resources/chess/visual_29.obj",
-      "bytes": 40196,
-      "sha256": "60047c120af499466ef5ec4f5198f77ddbd7cda6830f7eacf0837b41aeb301b9"
+      "bytes": 40197,
+      "sha256": "da2a6039a36b0b7617cdbbb4b828658490cf577ba03c07bff3f6ebbab24761f8"
     },
     {
       "path": "sim/resources/chess/visual_30.obj",
-      "bytes": 434395,
-      "sha256": "9758b58767ab742e4c8c2546a97a16cebe1c7df0ba30d7034a424cb94dd2017b"
+      "bytes": 434399,
+      "sha256": "3435429a92d0e2015d40d7a4fdd45973fdbd9b947b610fd39efdd2158d7b874d"
     },
     {
       "path": "sim/resources/chess/visual_31.obj",
       "bytes": 156485,
-      "sha256": "c5ef87e05feb3027fb8859f9ad7a3178dde4ba975a561bd5af591bd494158dea"
+      "sha256": "57ad11062c66622b48acd31b94fae82b5c94fd5e9128a401d8b2ba0926e58760"
     },
     {
       "path": "sim/resources/chess/visual_32.obj",
-      "bytes": 40199,
-      "sha256": "0b3dbbaa02e8e7a7f09d302b08cb354edb944384c138ece5b1fa9a69bab0c612"
+      "bytes": 40200,
+      "sha256": "42613e54b6212748fcc5fc7ef2d8407dcec2d39a922c9856dcaf876fee6529f9"
     },
     {
       "path": "sim/resources/chess/visual_33.obj",
-      "bytes": 427039,
-      "sha256": "b059d4e41c7428f021c32dbe71f51f4e25b850b192b44e796a2d9371754289e7"
+      "bytes": 427043,
+      "sha256": "e9e2838c6478a80a816e1ccbb258a84382b2d666e62c0f905bddb40c88c4c6c5"
     },
     {
       "path": "sim/resources/chess/visual_34.obj",
       "bytes": 148777,
-      "sha256": "f57977c0155223e2309d6a4defe16d0df888a6add0c3a5189a14568a671e5925"
+      "sha256": "46a6c3f2981331eafa46f628cf0498890a8379367160bac60fc0a5320c2fda01"
     },
     {
       "path": "sim/resources/chess/visual_35.obj",
-      "bytes": 40200,
-      "sha256": "5fad5521e3e5f4a163a4bd88f8d7d0d44e5e78177bfb36c3217b5860082301f0"
+      "bytes": 40196,
+      "sha256": "f6eb2925d6fdc94be215039bf93f990313b25417e42e109c616da8f3983ec753"
     },
     {
       "path": "sim/resources/chess/visual_36.obj",
-      "bytes": 452227,
-      "sha256": "a85ecfdbdc4a4a4c5fe44527c38bbedf1926bb9fc138d4f52a69a8042dc40ab9"
+      "bytes": 452231,
+      "sha256": "524327f15405d3bf4e481b87051add98388065d67ee078b9ce677be8fe04fc53"
     },
     {
       "path": "sim/resources/chess/visual_37.obj",
       "bytes": 173807,
-      "sha256": "51bfdf4d21e7d3575d6249222a414dd4062a246f78c316fb2edd533510993d82"
+      "sha256": "283e3bb3d7d254a91695e4f428c6fd0d24412160dfae4069cd3541342d6adc24"
     },
     {
       "path": "sim/resources/chess/visual_38.obj",
-      "bytes": 40196,
-      "sha256": "a43a155bf94ea99b9ec479ccdc43561033865fe613a1a42f6aa1175e27f5c954"
+      "bytes": 40202,
+      "sha256": "fc3979b1e525e376239c296c5e03ae64909137c903113844874381e17f15d9be"
     },
     {
       "path": "sim/resources/chess/visual_39.obj",
-      "bytes": 414315,
-      "sha256": "a9c7822803914e48484c1531d45de9adc95a036b82933745298e5921421481fd"
+      "bytes": 414319,
+      "sha256": "5c99ce29c5db492d940f078c47829794d3d04367e1b8a5593d543d004aac86b6"
     },
     {
       "path": "sim/resources/chess/visual_40.obj",
       "bytes": 136140,
-      "sha256": "44ff6acb7781b6f20b73079aa1fa90e4f375b1df07ed66012a1991849989d76a"
+      "sha256": "5e00030234c63028b1b762020a66c53fcbbac9bfc95893b7746a192bf32e4f18"
     },
     {
       "path": "sim/resources/chess/visual_41.obj",
-      "bytes": 40197,
-      "sha256": "d30da56f0960534909dfcd88f799429b445fdc71d6e169fa29dfcfaa03688995"
+      "bytes": 40200,
+      "sha256": "567d737fdd1687aa5f84d0e0de8eaa46581467703875395caa70881b1f185ede"
     }
   ]
 }

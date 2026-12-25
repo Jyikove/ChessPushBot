@@ -2,7 +2,8 @@
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+SIM = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(SIM), str(SIM.parent / "scripts")]
 
 from duelbot.planning.flow_policy import Policy
 

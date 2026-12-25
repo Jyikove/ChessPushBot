@@ -24,7 +24,7 @@ from field_spec import FIELD_DEPTH_M, FIELD_WIDTH_M, bounds
 from duel_video import DuelVideo, HEIGHT as VIDEO_HEIGHT, WIDTH as VIDEO_WIDTH
 from room_appearance import PRESETS
 from shape_runtime import Detector,postprocess,prepare
-from video_settings import VIDEO_FPS
+from video_settings import RECORDING_TIMEZONE, VIDEO_FPS, recording_label
 
 
 class Worker:
@@ -105,7 +105,7 @@ def encode(image):
     return base64.b64encode(png).decode("ascii")
 
 
-def play(args, policies, strategy_ids, name, report, videos, camera):
+def play(args, policies, strategy_ids, name, report, videos, camera, *, video_filename=None):
     directory=report/name
     directory.mkdir()
     env=DuelPhysics(camera,args.seed,args.appearance)
@@ -124,7 +124,9 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                 log=stack.enter_context((directory/f"strategy_{side}.log").open("w"))
                 workers.append(stack.enter_context(Worker(policy,log,args.policy_timeout,revision(policy))))
             for side, worker, strategy in zip("AB",workers,strategy_ids,strict=True):
-                options=getattr(args,"strategy_setup",{}).get(strategy,{})
+                options=dict(getattr(args,"strategy_setup",{}).get(strategy,{}))
+                options.setdefault("sim_vehicle_deadlock", True)
+                options.setdefault("deadlock_escape_experiment", True)
                 worker.send(dict(protocol_version=1,side=side,starting_xy_m=STARTS[side][:2],
                                  starting_yaw_rad=HEADINGS[side],goal_xyxy_m=bounds("goal_"+side),
                                  field_size_m=[FIELD_WIDTH_M,FIELD_DEPTH_M],camera=camera,
@@ -148,11 +150,12 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                 detector=Detector(SIM/"resources/detector",(416,320),threads=1)
                 telemetry_trace=stack.enter_context((directory/"video_telemetry.jsonl").open("w"))
                 videos.mkdir(parents=True,exist_ok=True)
+                video_path=videos/(video_filename or f"{name}.mp4")
                 encoder=stack.enter_context(subprocess.Popen([
                     "ffmpeg","-loglevel","error","-f","rawvideo","-pix_fmt","bgr24","-s",f"{VIDEO_WIDTH}x{VIDEO_HEIGHT}","-r",str(VIDEO_FPS),
                     "-i","-","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p",
                     "-movflags","+faststart",
-                    str(videos/f"{name}.mp4")],stdin=subprocess.PIPE))
+                    str(video_path)],stdin=subprocess.PIPE))
                 stack.callback(encoder.stdin.close)
 
             def record_video():
@@ -222,8 +225,13 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                         telemetry[side]["state"]=state
                         heading=env.sensor_packet(slot)["yaw_from_start_rad"]+HEADINGS[side]
                         telemetry[side]["heading_deg"]=(np.rad2deg(heading)+180)%360-180
-                        telemetry[side].setdefault("overlay",{})["orbit_retry"]=bool(
-                            overlay and overlay.get("orbit_retry"))
+                        display = telemetry[side].setdefault("overlay", {})
+                        display["orbit_retry"] = bool(overlay and overlay.get("orbit_retry"))
+                        for key in ("recovery_phase", "vehicle_recovery_phase"):
+                            if overlay and key in overlay:
+                                display[key] = overlay[key]
+                            else:
+                                display.pop(key, None)
                     first_frame=(env.steps+video_step-1)//video_step
                     for side,reports in exceptions.items():
                         composition.alerts.add(side,reports,first_frame)
@@ -240,6 +248,7 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
             terminal=env.scoreboard()
             final_a,final_b=(terminal[s]["points"] for s in "AB")
             result=dict(seed=args.seed,appearance=args.appearance,net_seconds=env.time,
+                        camera_exposure_ms=env.camera_exposure_ms,
                         policy_by_color=dict(zip(("red","white"),strategy_ids,strict=True)),
                         strategies={side:w.checkpoint for side,w in zip("AB",workers,strict=True)},
                         at_horn=at_horn,terminal=terminal,settled=settled,settle_seconds=settle_seconds,
@@ -249,6 +258,8 @@ def play(args, policies, strategy_ids, name, report, videos, camera):
                         strategy_faults=faults,
                         referee_resets=env.resets,minimum_car_center_distance_m=env.min_distance,
                         layout_xy_m=env.layout)
+        if args.video:
+            result["video_path"] = str(video_path)
         if encoder and encoder.returncode:
             raise RuntimeError("ffmpeg failed")
     finally:
@@ -267,7 +278,7 @@ def main():
     parser.add_argument("--policy-timeout",type=float,default=2.)
     parser.add_argument("--swap",action="store_true")
     parser.add_argument("--video",action="store_true")
-    parser.add_argument("--home-zone-model",type=Path,help="NCNN shared graph stem for compatible policies")
+    parser.add_argument("--home-zone-model",type=Path,help="Compact NCNN field graph directory or stem for compatible policies")
     parser.add_argument("--timed",choices=("A","B"),help="Enable match-clock target ranking for one flow policy")
     args=parser.parse_args()
     if args.policy_timeout<=0 or not np.isfinite(args.policy_timeout):
@@ -282,17 +293,22 @@ def main():
             options["timed_strategy"]=True
         args.strategy_setup[identity]=options
     cv2.setNumThreads(1)
-    tag=datetime.datetime.now().strftime(f"duel-{args.seed}-%Y%m%d-%H%M%S-%f")
+    started_at=datetime.datetime.now(RECORDING_TIMEZONE)
+    tag=started_at.strftime(f"duel-{args.seed}-%Y%m%d-%H%M%S-%f")
+    video_label=recording_label(started_at,"双车",f"种子{args.seed}")
     artifacts=Path(os.environ.get("SIM_ARTIFACTS_ROOT",SIM.parent.parent/"三维仿真")).resolve()
     if artifacts.is_relative_to(SIM.parent):
         parser.error("simulation outputs must be outside the repository")
-    report,video=artifacts/"报告"/tag,artifacts/"视频"/tag
+    report=artifacts/"报告"/tag
+    video=artifacts/"视频"/f"{video_label} {started_at:%H%M%S-%f}"
     report.mkdir(parents=True)
     camera=json.loads((SIM/"resources/camera/camera_profile.json").read_text())
     strategy_ids=("A","B")
-    runs=[play(args,policies,strategy_ids,"leg1",report,video,camera)]
+    runs=[play(args,policies,strategy_ids,"leg1",report,video,camera,
+               video_filename=f"{video_label} 第1局.mp4")]
     if args.swap:
-        runs.append(play(args,policies[::-1],strategy_ids[::-1],"leg2",report,video,camera))
+        runs.append(play(args,policies[::-1],strategy_ids[::-1],"leg2",report,video,camera,
+                         video_filename=f"{video_label} 第2局.mp4"))
     totals={}
     if all(r["settled"] for r in runs):
         for i,label in enumerate(("first_policy","second_policy")):

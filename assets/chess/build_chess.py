@@ -3,6 +3,7 @@ from pathlib import Path
 import argparse
 import hashlib
 import json
+import math
 
 from contourpy import contour_generator
 import numpy as np
@@ -11,9 +12,10 @@ from scipy.optimize import least_squares
 from shapely import Polygon, get_parts
 import trimesh
 from PIL import Image, ImageDraw, ImageFont
-from OCP.gp import gp_Pnt,gp_Vec,gp_Trsf,gp_Ax2,gp_Dir
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace, BRepBuilderAPI_Transform
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder,BRepPrimAPI_MakePrism
+from OCP.gp import gp_Pnt,gp_Vec,gp_Trsf,gp_Ax1,gp_Ax2,gp_Dir
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace, BRepBuilderAPI_Transform
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder,BRepPrimAPI_MakePrism,BRepPrimAPI_MakeRevol
+from OCP.GC import GC_MakeArcOfCircle
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCP.BRepAdaptor import BRepAdaptor_Curve
@@ -167,7 +169,7 @@ def narrow_strokes(profile, width_reduction):
             for part in get_parts(inset) if not part.is_empty]
 
 
-def artwork_profile(image_path, team, artwork_diameter, width_reduction=0.):
+def artwork_profile(image_path, team, artwork_diameter, width_reduction=0., *, output_diameter):
     signal, light = face_signals(image_path, team)
     cutoff = threshold(signal)
     center, outer, inner = ring_profile(signal, cutoff)
@@ -187,6 +189,8 @@ def artwork_profile(image_path, team, artwork_diameter, width_reduction=0.):
             if len(hole) >= 3 and abs(polygon_area(hole)) >= .50:
                 restored.append(smooth_polygon(hole))
         profiles.extend(narrow_strokes(restored, width_reduction))
+    ratio = output_diameter / artwork_diameter
+    profiles = [[outline * ratio for outline in profile] for profile in profiles]
     for outer, *holes in profiles:
         face = BRepBuilderAPI_MakeFace(polygon_wire(outer, outer=True), True)
         for hole in holes:
@@ -197,7 +201,7 @@ def artwork_profile(image_path, team, artwork_diameter, width_reduction=0.):
         faces.append(shape)
     if not faces:
         raise ValueError(f"empty PDF ink mask: {image_path}")
-    return faces, profiles, artwork_diameter/2, inner*scale
+    return faces, profiles, output_diameter/2, inner*scale*ratio
 
 
 def mesh(s,linear=.14):
@@ -225,6 +229,42 @@ def save_json(path, data):
 def cylinder(radius, height, z=0.):
     axis = gp_Ax2(gp_Pnt(0, 0, z), gp_Dir(0, 0, 1))
     return BRepPrimAPI_MakeCylinder(axis, radius, height).Shape()
+
+
+def rounded_body(radius, height, fillet_radius):
+    if not 0 < fillet_radius <= height/2 or fillet_radius >= radius:
+        raise ValueError("round-over does not fit the chess piece")
+    if fillet_radius < height/2:
+        blank = cylinder(radius, height)
+        fillet = BRepFilletAPI_MakeFillet(blank)
+        edges = TopExp_Explorer(blank, TopAbs_EDGE)
+        while edges.More():
+            edge = TopoDS.Edge_s(edges.Current())
+            if BRepAdaptor_Curve(edge).GetType() == GeomAbs_Circle:
+                fillet.Add(fillet_radius, edge)
+            edges.Next()
+        return fillet.Shape()
+
+    # At half-height the semicircle has no straight side. Use two tangent
+    # quarter-arcs to preserve the exact maximum diameter at the equator.
+    flat_radius = radius - fillet_radius
+    mid = height/2
+    d = fillet_radius/math.sqrt(2)
+    axis_bottom, axis_top = gp_Pnt(0, 0, 0), gp_Pnt(0, 0, height)
+    bottom, top = gp_Pnt(flat_radius, 0, 0), gp_Pnt(flat_radius, 0, height)
+    equator = gp_Pnt(radius, 0, mid)
+    section = BRepBuilderAPI_MakeWire()
+    section.Add(BRepBuilderAPI_MakeEdge(axis_bottom, bottom).Edge())
+    for start, sample, end in (
+        (bottom, gp_Pnt(flat_radius+d, 0, mid-d), equator),
+        (equator, gp_Pnt(flat_radius+d, 0, mid+d), top),
+    ):
+        arc = GC_MakeArcOfCircle(start, sample, end).Value()
+        section.Add(BRepBuilderAPI_MakeEdge(arc).Edge())
+    section.Add(BRepBuilderAPI_MakeEdge(top, axis_top).Edge())
+    section.Add(BRepBuilderAPI_MakeEdge(axis_top, axis_bottom).Edge())
+    face = BRepBuilderAPI_MakeFace(section.Wire()).Face()
+    return BRepPrimAPI_MakeRevol(face, gp_Ax1(axis_bottom, gp_Dir(0, 0, 1))).Shape()
 
 
 def ring(outer, inner, z, depth):
@@ -268,13 +308,13 @@ def export_artwork(folder, item, profiles, radii, body_rgb, ink_rgb, piece_radiu
     image.resize((1024, 1024), Image.Resampling.LANCZOS).save(folder / f'{item["id"]}.png')
 
 
-def to_mesh(shape, color=None):
+def to_mesh(shape, color=None, *, roughness=.57):
     vertices = mesh(shape, .10).reshape(-1, 3)
     surface = trimesh.Trimesh(vertices=vertices, faces=np.arange(len(vertices)).reshape(-1, 3),
                               process=True)
     if color is not None:
         surface.visual = trimesh.visual.TextureVisuals(material=trimesh.visual.material.PBRMaterial(
-            baseColorFactor=color, metallicFactor=0., roughnessFactor=.57))
+            baseColorFactor=color, metallicFactor=0., roughnessFactor=roughness))
     return surface
 
 
@@ -330,16 +370,10 @@ def preview(config, glyphs, ring_sizes, font_path):
 def create_model(font_path):
     config = json.loads((HERE/"chess.json").read_text(encoding="utf-8"))
     radius, height = config["diameter_mm"]/2, config["height_mm"]
-    # Build the edge list from the same topological solid handed to the fillet.
-    blank = cylinder(radius, height)
-    fillet = BRepFilletAPI_MakeFillet(blank)
-    edges = TopExp_Explorer(blank, TopAbs_EDGE)
-    while edges.More():
-        edge = TopoDS.Edge_s(edges.Current())
-        if BRepAdaptor_Curve(edge).GetType() == GeomAbs_Circle:
-            fillet.Add(config["edge_fillet_mm"], edge)
-        edges.Next()
-    body = fillet.Shape()
+    fillet_radius = config["edge_fillet_mm"]
+    if config["artwork_outer_diameter_mm"] >= 2*(radius-fillet_radius):
+        raise ValueError("chess artwork must fit on the flat face")
+    body = rounded_body(radius, height, fillet_radius)
     relief = config["letter_engraving_depth_mm"]
     ink_depth = config["letter_ink_thickness_mm"]
     for directory in ("glb", "step", "stl"):
@@ -350,8 +384,9 @@ def create_model(font_path):
         source = HERE / "faces" / f'{item["id"]}.png'
         team_color = "red" if item["team"] == "A" else "white"
         faces, paths, outer, inner = artwork_profile(
-            source, item["team"], config["artwork_outer_diameter_mm"],
+            source, item["team"], config["artwork_trace_diameter_mm"],
             config.get("stroke_width_reduction_mm", {}).get(team_color, 0.),
+            output_diameter=config["artwork_outer_diameter_mm"],
         )
         ring_sizes[item["id"]] = outer, inner
         export_artwork(HERE/"faces_hd", item, paths, (outer, inner),
@@ -374,7 +409,8 @@ def create_model(font_path):
         for part, solid, color in (("body", shape, "body"), ("ink", ink, team_color),
                                    ("ring", border, team_color)):
             material = config["colors"][color]
-            surface = to_mesh(solid, material)
+            roughness = config["body_finish"]["glb_roughness"] if part == "body" else .57
+            surface = to_mesh(solid, material, roughness=roughness)
             if part == "body":
                 export_step_stl(shape, surface, HERE/item["step"], HERE/item["stl"])
             surface.apply_scale(.001)
@@ -389,7 +425,7 @@ def create_model(font_path):
                 rgba=[v/255 for v in material], vertices=len(surface.vertices), triangles=len(surface.faces),
                 bounds_m=surface.bounds.tolist(), sha256=hashlib.sha256(file.read_bytes()).hexdigest())
             parts[part] = index
-        scene.export(HERE/item["glb"])
+        scene.export(HERE/item["glb"], include_normals=True)
         parts_by_id[item["id"]] = parts, bounds
         print(f"Exported {item['id']}", flush=True)
 

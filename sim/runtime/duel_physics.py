@@ -130,6 +130,8 @@ class DuelPhysics(Physics):
             window.clear()
         self.d.qacc_warmstart[:]=0.
         mujoco.mj_forward(self.m,self.d)
+        if self.exposure_history is not None:
+            self.exposure_history.clear()
         self.epoch+=1
         self.contact=False
         self.lock_steps=0

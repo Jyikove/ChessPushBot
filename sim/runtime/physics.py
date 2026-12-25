@@ -1,5 +1,6 @@
 """Private MuJoCo runner: finite four-wheel PWM force/slip model; no velocity targets."""
 import os,sys,math,xml.etree.ElementTree as E
+from collections import deque
 from copy import deepcopy
 from pathlib import Path
 import numpy as np,mujoco,cv2
@@ -15,6 +16,8 @@ from photo_room import apply_photos
 IMU_MOUNT_BODY_M = (-0.0255, 0.0, 0.126877)
 WHEEL_FLOOR_SOLREF = (.10, 1.)
 PHYSICS_SUBSTEPS = 2
+DRIVE_HZ = 240
+DEFAULT_CAMERA_EXPOSURE_MS = 25.
 
 def wheel_force(pwm, speed, deadband, limit, rotation, velocity):
  effective=np.sign(pwm)*np.maximum(0,abs(pwm)-deadband)/(255-deadband)*limit
@@ -28,6 +31,12 @@ class Physics:
  def __init__(self,c,positions,car=(1.5,1.,.001),yaw=0,render=True,appearance='baseline',opponent=None,
               *,physics_substeps=PHYSICS_SUBSTEPS,wheel_floor_solref=WHEEL_FLOOR_SOLREF):
   self.c=c;self.car_start=car;self.positions=positions
+  self.camera_exposure_ms = float(os.environ.get("SIM_CAMERA_EXPOSURE_MS", DEFAULT_CAMERA_EXPOSURE_MS))
+  if not 0 <= self.camera_exposure_ms <= 200:
+   raise ValueError("SIM_CAMERA_EXPOSURE_MS must be between 0 and 200")
+  intervals = math.ceil(self.camera_exposure_ms * DRIVE_HZ / 1000)
+  self.exposure_history = deque(maxlen=intervals + 1) if render and intervals else None
+  self.exposure_data = None
   wheel_response=c.get('wheel_response',{})
   self.wheel_deadband=np.asarray(wheel_response.get('deadband_pwm',18),dtype=float)
   self.wheel_max_speed=np.asarray(wheel_response.get('max_speed_m_s',.32),dtype=float)
@@ -65,12 +74,11 @@ class Physics:
      E.SubElement(wheel_floor_contacts,'pair',geom1='floor',geom2=f'support_{wheel}{suffix}',
                   condim='3',friction='.03 .03 .001 .0001 .0001',
                   solimp='.95 .99 .001 .5 2',solref=' '.join(map(str,wheel_floor_solref)))
-  apply_room(xml,appearance);self.camera_gain=camera_response(appearance,self.map.shape[:2])
+  assets=apply_room(xml,appearance);self.camera_gain=camera_response(appearance,self.map.shape[:2])
   E.SubElement(world,'camera',name='overview',pos='1.5 1 3',xyaxes='1 0 0 0 1 0',fovy='60')
-  assets={}
   if appearance=='photo-room':
    folder=os.environ.get('SIM_PHOTO_DIR',ROOT.parent.parent/'field-calibration/data/images')
-   assets=apply_photos(xml,folder,ROOT/'resources/room/background.png')
+   assets.update(apply_photos(xml,folder,ROOT/'resources/room/background.png'))
   for element in xml.findall('asset/*[@file]'):
    if element.get('file') in assets:continue
    source=Path(element.get('file'));name=element.get('name')+source.suffix
@@ -90,6 +98,10 @@ class Physics:
   self.soft_light=mujoco.mj_name2id(self.m,mujoco.mjtObj.mjOBJ_LIGHT,'field_overhead_fill') if appearance=='photo-room' else None
   for _ in range(240):self._advance_physics()
   self.d.time=0;self.d.qvel[:]=0;self.d.qacc_warmstart[:]=0;mujoco.mj_forward(self.m,self.d)
+  if self.exposure_history is not None:
+   self.exposure_history.clear()
+   self.exposure_history.append(self.d.qpos.copy())
+   self.exposure_data = mujoco.MjData(self.m)
   self.car=mujoco.mj_name2id(self.m,mujoco.mjtObj.mjOBJ_BODY,'car');self.pieces=[mujoco.mj_name2id(self.m,mujoco.mjtObj.mjOBJ_BODY,f'piece_{i:02}') for i in range(len(positions))]
   self.renderer=mujoco.Renderer(self.m,height=960,width=1280) if render else None;self.opt=mujoco.MjvOption();self.opt.geomgroup[:]=[1,1,0,0,0,0]
   self.onboard_opt=mujoco.MjvOption();self.onboard_opt.geomgroup[:]=[1,1,0,1,0,0]
@@ -107,23 +119,46 @@ class Physics:
  def time(self):return self.steps/240
  def truth(self):return [(self.d.xpos[i].copy(),self.d.xmat[i].reshape(3,3).copy()) for i in self.pieces]
  def render(self,overview=False,*,camera='onboard'):
-  self.renderer.update_scene(self.d,camera='overview' if overview else camera,scene_option=self.opt if overview else self.onboard_opt)
-  a=self.renderer.render().copy()
-  if overview:return cv2.resize(a,(640,480))
-  if self.soft_light is not None and np.any(self.m.light_diffuse[self.soft_light]):
-   light=self.soft_light;direction=self.m.light_dir[light].copy();mix=a.astype(np.float32)
-   try:
-    offsets=((-0.08,-0.05),(-0.14,0.04),(0.08,-0.05),(0.14,0.04))
-    for horizontal,vertical in offsets:
-     shifted=direction+np.array([0,horizontal,vertical]);self.m.light_dir[light]=shifted/np.linalg.norm(shifted)
-     mujoco.mj_camlight(self.m,self.d)
-     self.renderer.update_scene(self.d,camera=camera,scene_option=self.onboard_opt)
-     mix+=self.renderer.render()
-   finally:
-    self.m.light_dir[light]=direction;mujoco.mj_camlight(self.m,self.d)
-   a=np.rint(mix/(len(offsets)+1)).astype(np.uint8)
-  rgb=warp(a,self.map)
+  if overview:
+   self.renderer.update_scene(self.d,camera='overview',scene_option=self.opt)
+   return cv2.resize(self.renderer.render(),(640,480))
+  history = self.exposure_history
+  if (history is None or len(history) < 2
+      or not np.array_equal(history[-1], self.d.qpos)):
+   raw = self._render_onboard(self.d, camera)
+  else:
+   # Integrate the exposure ending at this frame's timestamp. Render from
+   # scratch data so exposure samples cannot affect contacts or IMU output.
+   positions = np.asarray(history)
+   ages = (len(positions) - 1 - np.arange(len(positions))) * (1000 / DRIVE_HZ)
+   durations = np.minimum(ages[:-1], self.camera_exposure_ms) - ages[1:]
+   weights = np.r_[durations[0], durations[:-1] + durations[1:], durations[-1]]
+   mix = np.zeros((self.renderer.height,self.renderer.width,3), dtype=np.float32)
+   for pose, weight in zip(positions, weights, strict=True):
+    if weight <= 0:
+     continue
+    self.exposure_data.qpos[:] = pose
+    mujoco.mj_fwdPosition(self.m, self.exposure_data)
+    mix += self._render_onboard(self.exposure_data, camera) * np.float32(weight)
+   raw = np.rint(mix / weights.sum()).astype(np.uint8)
+  rgb = warp(raw,self.map)
   return rgb if self.camera_gain is None else np.clip(np.rint(rgb*self.camera_gain),0,255).astype(np.uint8)
+ def _render_onboard(self, data, camera):
+  self.renderer.update_scene(data,camera=camera,scene_option=self.onboard_opt)
+  image = self.renderer.render()
+  if self.soft_light is None or not np.any(self.m.light_diffuse[self.soft_light]):
+   return image
+  light=self.soft_light;direction=self.m.light_dir[light].copy();mix=image.astype(np.float32)
+  try:
+   offsets=((-0.08,-0.05),(-0.14,0.04),(0.08,-0.05),(0.14,0.04))
+   for horizontal,vertical in offsets:
+    shifted=direction+np.array([0,horizontal,vertical]);self.m.light_dir[light]=shifted/np.linalg.norm(shifted)
+    mujoco.mj_camlight(self.m,data)
+    self.renderer.update_scene(data,camera=camera,scene_option=self.onboard_opt)
+    mix+=self.renderer.render()
+  finally:
+   self.m.light_dir[light]=direction;mujoco.mj_camlight(self.m,data)
+  return np.rint(mix/(len(offsets)+1)).astype(np.uint8)
  def obs(self):
   if self.rgb is None or self.steps%48==0:self.rgb=self.render();self.image_time=self.time
   return dict(time_s=self.time,dt_s=.1,rgb=self.rgb.copy(),image_time_s=self.image_time,pose=self.pose())
@@ -135,6 +170,8 @@ class Physics:
  def _advance_physics(self):
   # Hold each 240 Hz drive update through the finer contact integration.
   mujoco.mj_step(self.m,self.d,nstep=self.physics_substeps)
+  if self.exposure_history is not None:
+   self.exposure_history.append(self.d.qpos.copy())
  def step(self,a,ref):
   self.accel_windows[0].clear()
   self.last_control_contacts=set();u=np.array(validate_action(a));self.delay.append((self.steps+6,u))

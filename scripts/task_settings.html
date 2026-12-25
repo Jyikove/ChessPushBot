@@ -1,0 +1,163 @@
+<style>
+#settings-nav {color:#a9d6f2;font-size:13px;text-decoration:none}
+#task-settings {display:none}
+body.settings main {display:block;height:auto;max-width:700px;margin:4vh auto}
+body.settings main>section:not(#task-settings) {display:none}
+body.settings #task-settings {display:flex;padding:24px;gap:16px}
+#task-settings header,#task-settings label,#task-settings footer {display:flex;align-items:center;justify-content:space-between;gap:12px}
+#task-settings h2,#task-settings p {margin:0}
+#task-settings a {color:#a9d6f2}
+#settings-form label {padding:12px 0;border-bottom:1px solid #41505a}
+#settings-form [hidden] {display:none}
+#settings-form input {width:100px;padding:6px;font:inherit}
+#settings-save {background:#275c46}
+#parameter-search {width:100%;box-sizing:border-box;padding:11px 13px;border:1px solid #526675;border-radius:6px;background:#15212c;color:inherit;font:inherit}
+.parameter-group {border:1px solid #445562;border-radius:6px;margin:8px 0;background:#1a252e}
+.parameter-group summary {cursor:pointer;padding:12px 14px;font-weight:600}
+.parameter-group[open] summary {color:#a9d6f2;border-bottom:1px solid #354652}
+.parameter-group>p,.parameter-group>div {margin:10px 14px!important}
+.parameter-group>p {color:#bccbd6;line-height:1.5;font-size:14px}
+#settings-form footer {position:sticky;bottom:0;background:#232c34;padding:12px 0}
+</style>
+<section id="task-settings" lang="zh-CN"><header><h2>任务参数设置</h2><a href="#console">返回控制台</a></header>
+<input id="parameter-search" type="search" aria-label="按中文或英文搜索参数" placeholder="搜索参数 / Search: leave home, push timeout, PID">
+<form id="settings-form">
+<details class="parameter-group" data-keywords="开局"><summary>开局直行</summary>
+<p>以起步方向为 0° 锁定航向。直行时间设为 0 秒可跳过开局直行。</p>
+<div id="settings-fields"></div>
+</details>
+<details class="parameter-group" data-keywords="时长 timing time duration"><summary>状态时间</summary>
+<p>离家总时限包含转向和直行。直行和后撤的基准时间会按底层运动标定折算。卡顿重试沿用原动作的截止时间。</p>
+<div id="timing-fields"></div>
+</details>
+<details class="parameter-group" data-keywords="自动速度"><summary>自动任务速度</summary>
+<p>自动任务的平移、转向和脱困共用此比例。100% 使用策略给出的速度。</p><div id="task-speed-field"></div>
+</details>
+<details class="parameter-group" data-keywords="WASDKL 手动速度"><summary>手动驾驶速度</summary>
+<p>适用于键盘接管和四向标定，组合键分别采用对应方向的速度。</p><div id="manual-fields"></div>
+</details>
+<details class="parameter-group" data-keywords="YOLO 置信度"><summary>棋子检测</summary>
+<p>阈值越低，越容易检出远处或被遮挡的棋子，也可能增加误检。保存后可立即在相机画面中查看效果。</p><div id="vision-fields"></div>
+</details>
+<details class="parameter-group" data-keywords="orbit 环绕"><summary>绕棋（Orbit）</summary>
+<p>切向速度决定沿棋子侧面绕行的快慢，转向角速度限制车头跟随棋子的速度。两项上限也用于贴边取棋时的绕行对准。</p><a href="#orbit">打开独立绕棋标定页</a><div id="orbit-fields"></div>
+</details>
+<details class="parameter-group" data-keywords="旋转转速"><summary>手动原地旋转</summary>
+<p>用于手动 K/L 原地转向和标定。</p><div id="spin-fields"></div><p id="spin-reading"></p>
+</details>
+<details class="parameter-group" data-keywords="碰撞阈值 撞墙 加速度"><summary>碰撞检测</summary>
+<p>减速度填写正值，阈值越低越灵敏。前进时，平均减速度和中位数均达到阈值才记录冲击。判定撞墙受阻还需要近墙和停车证据。</p>
+<p id="impact-readout"></p><div id="impact-fields"></div>
+</details>
+<p id="search-empty" hidden>没有找到匹配的参数，请换个关键词。</p>
+<footer><button type="button" id="settings-reset">恢复默认值</button><button id="settings-save" disabled>保存参数</button></footer></form>
+<p id="settings-message" role="status"></p></section>
+<script>
+const taskFields=/*FIELDS*/;
+const settingsInputs={};
+let settingsBase=null, settingsPending=null, settingsDirty=false, settingsNote="", settingsSaveAt=Infinity;
+function fillSettings(values){
+  for(const [k,input] of Object.entries(settingsInputs)) input.value=values[k];
+}
+function updateSettings(s, message){
+  const page=document.getElementById("task-settings");
+  if (!Object.keys(settingsInputs).length) return;
+  document.getElementById("spin-reading").textContent="陀螺仪实测角速度："+(s.turn_deg_s==null?"—":s.turn_deg_s.toFixed(1)+" °/s");
+  const pulse=s.last_impact;
+  const peak=s.decel_peak==null?"—":s.decel_peak.toFixed(2)+" m/s²";
+  document.getElementById("impact-readout").textContent="最近 2 秒减速度峰值："+peak+" · 上次任务冲击："+(pulse?pulse.time.toFixed(1)+" 秒"+" / 均值 "+pulse.mean.toFixed(2)+" / 中位数 "+pulse.median.toFixed(2)+" / 峰值 "+pulse.peak.toFixed(2)+" m/s²":"—");
+  const result=s.calibration?.result;
+  if(settingsPending && result?.request===settingsPending){
+    settingsPending=null;
+    settingsNote=result.ok?"已保存，下次启动任务时生效。":result.message==="Settings changed. Reload saved values."?"参数已更改，请刷新页面后重试。":"保存失败，请检查参数和连接。";
+    if(result.ok){settingsDirty=false;settingsBase=null;}
+  }
+  if(!s.mode && settingsPending){settingsPending=null;settingsNote="连接中断，请核对已保存的参数。";}
+  if(s.opening && (!settingsBase || !settingsDirty)){
+    settingsBase={...s.opening};fillSettings(settingsBase);
+  }
+  const editable=!!s.opening && s.mode==="idle" && !settingsPending;
+  for(const input of Object.values(settingsInputs)) input.disabled=!editable;
+  page.querySelector("#settings-reset").disabled=!editable;
+  page.querySelector("#settings-save").disabled=!editable || !settingsDirty;
+  const form=document.getElementById("settings-form");
+  if(editable && settingsDirty && Date.now()>=settingsSaveAt && form.checkValidity()) form.requestSubmit();
+  page.querySelector("#settings-message").textContent=!s.opening?(message==="Console in use in another tab"?"另一标签页正在控制小车":"等待小车连接"):s.mode!=="idle"?"停车后可修改参数。":settingsPending?"正在保存…":settingsNote || (settingsDirty?"有效参数会自动保存到小车":"当前显示已保存的参数");
+}
+for(const [k,[name,unit,initial,min,max,step]] of Object.entries(taskFields)){
+  const label=document.createElement("label"),input=document.createElement("input");
+  label.textContent=name+(unit?" ("+unit+")":"");
+  Object.assign(input,{type:"number",required:true,min,max,step,value:initial,id:"setting-"+k});
+  input.oninput=()=>{settingsDirty=true;settingsNote="";settingsSaveAt=Date.now()+CALIBRATION_SAVE_DELAY_MS;updateSettings(calLast)};
+  if(/^orbit_(range|aim)_[pid]$/.test(k)){
+    // Preserve stored gains in this form; the orbit page edits them by symptom.
+    input.type="hidden"; document.getElementById("settings-form").append(input);
+    settingsInputs[k]=input;continue;
+  }
+  label.append(input);document.getElementById(k.startsWith("timing_")?"timing-fields":k.startsWith("manual_")?"manual-fields":k==="task_speed_percent"?"task-speed-field":k.startsWith("impact_")?"impact-fields":k.startsWith("orbit_")?"orbit-fields":k==="detector_confidence"?"vision-fields":k==="spin_percent"?"spin-fields":"settings-fields").append(label);settingsInputs[k]=input;
+}
+const parameterSearch=document.getElementById("parameter-search");
+const parameterGroups=[...document.querySelectorAll(".parameter-group")];
+let beforeSearch=null;
+const parameterAliases={
+  seconds:"opening forward straight travel",
+  speed:"opening forward velocity",
+  kp:"pid heading proportional",ki:"pid heading integral",kd:"pid heading derivative",
+  manual_reverse:"backward back up",
+  timing_approach_timeout:"piece approach chase",
+  timing_home_confirmation:"score zone goal entry confirm dwell",
+  timing_backup:"back up reverse",
+  timing_retreat:"reverse after push",
+  timing_stall_backoff:"blocked retry reverse back off",
+  timing_stall_boost:"blocked retry full power pwm",
+  impact_mean:"collision deceleration average",
+  impact_median:"collision deceleration",
+  impact_peak:"collision wall hit deceleration",
+  impact_window:"collision sample window",
+  impact_skip:"collision startup skip samples",
+};
+const searchWords=text=>text.toLowerCase().replace(/[_-]+/g," ").trim();
+function filterParameters(){
+  const query=searchWords(parameterSearch.value);
+  const words=query.split(/\s+/);
+  if(query && !beforeSearch) beforeSearch=parameterGroups.map(group=>group.open);
+  let count=0;
+  for(const [index,group] of parameterGroups.entries()){
+    const heading=group.querySelector("summary").textContent+" "+group.dataset.keywords;
+    let matches=0;
+    for(const label of group.querySelectorAll("label")){
+      const key=label.querySelector("input").id.slice("setting-".length);
+      const searchable=searchWords([heading,label.textContent,key,parameterAliases[key] || ""].join(" "));
+      label.hidden=Boolean(query) && !words.every(word=>searchable.includes(word));
+      if(!label.hidden) matches++;
+    }
+    group.hidden=matches===0;
+    if(query) group.open=matches>0;
+    else if(beforeSearch) group.open=beforeSearch[index];
+    count+=matches;
+  }
+  if(!query) beforeSearch=null;
+  document.getElementById("search-empty").hidden=count>0;
+}
+parameterSearch.addEventListener("input",filterParameters);
+document.getElementById("settings-form").addEventListener("invalid",event=>{
+  if(parameterSearch.value){parameterSearch.value="";filterParameters()}
+  const group=event.target.closest("details");if(group)group.open=true;
+},true);
+document.getElementById("settings-reset").onclick=()=>{
+  fillSettings(Object.fromEntries(Object.entries(taskFields).map(([k,row])=>[k,row[2]])));
+  settingsDirty=true;settingsNote="";settingsSaveAt=Date.now()+CALIBRATION_SAVE_DELAY_MS;updateSettings(calLast);
+};
+document.getElementById("settings-form").onsubmit=event=>{
+  event.preventDefault();
+  if(!settingsBase || settingsPending || calLast.mode!=="idle")return;
+  const values=Object.fromEntries(Object.entries(settingsInputs).map(([k,input])=>[k,Number(input.value)]));
+  settingsSaveAt=Infinity;
+  const request=crypto.randomUUID();settingsPending=request;
+  queue.push({action:"settings_save",calibration:{values,base:settingsBase,request}});
+  schedule(0);updateSettings(calLast);
+  setTimeout(()=>{if(settingsPending===request){settingsPending=null;settingsNote="未收到保存确认，请检查连接。";updateSettings(calLast)}},4000);
+};
+function settingsPage(){document.body.classList.toggle("settings",location.hash==="#settings")}
+window.addEventListener("hashchange",settingsPage);settingsPage();
+</script>

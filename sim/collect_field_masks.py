@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 SIM = Path(__file__).resolve().parent
-sys.path[:0] = [str(SIM / "runtime"), str(SIM.parent / "scripts")]
+sys.path[:0] = [str(SIM), str(SIM / "runtime")]
 
 import cv2
 import mujoco
@@ -155,7 +155,9 @@ def save(path, image, encoding):
         raise OSError(f"Cannot write {path}")
 
 
-def collect(out, counts):
+def collect(out, counts, seeds=None, appearances=APPEARANCES):
+    if seeds is None:
+        seeds = {"train": 31877, "val": 94153}
     camera_root = SIM/"resources/camera"
     profile, _, focal = load_profile(camera_root)
     cv2.setNumThreads(1)
@@ -168,16 +170,16 @@ def collect(out, counts):
                            "seam_images": 0, "seam_pixels": 0}
     initial = np.column_stack((np.linspace(.4, 2.6, 32), np.full(32,.6), np.full(32,SPAWN_Z_M)))
     with (out/"samples.jsonl").open("x", buffering=1) as manifest:
-        for app_index, appearance in enumerate(APPEARANCES):
+        for app_index, appearance in enumerate(appearances):
             with closing(Physics({"camera": profile}, initial, car=(.48,.36,.001),
                                  opponent=((2.68,1.62,.001), math.pi), appearance=appearance)) as env:
                 scene = Scene(env, focal)
                 for split, count in counts.items():
-                    seed = {"train": 31877, "val": 94153}[split]
+                    seed = seeds[split]
                     stats = coverage[split]
-                    for index in range(app_index, count, len(APPEARANCES)):
+                    for index in range(app_index, count, len(appearances)):
                         rng = np.random.default_rng(np.random.SeedSequence([seed,index]))
-                        scenario = SCENARIOS[(index//len(APPEARANCES) + app_index) % len(SCENARIOS)]
+                        scenario = SCENARIOS[(index//len(appearances) + app_index) % len(SCENARIOS)]
                         xy,yaw,target = sample_pose(rng,scenario)
                         chessmen, opponent = scene.arrange(rng,xy,yaw,target)
                         light = (int(rng.integers(56,142)),int(rng.integers(55,150)))
@@ -215,7 +217,8 @@ def collect(out, counts):
                         manifest.write(json.dumps(record,allow_nan=False)+"\n")
                     print(split,appearance,sum(stats["scenarios"].values()),"/",count,flush=True)
     meta = dict(schema=1,input_hw=[320,416],labels=list(FIELD_CLASSES),ignore=IGNORE_LABEL,
-                seam=dict(negative=0,positive=1,ignore=IGNORE_LABEL),splits=counts,
+                seam=dict(negative=0,positive=1,ignore=IGNORE_LABEL),splits=counts,seeds=seeds,
+                appearances=list(appearances),
                 start_region="each 400 x 2000 mm side strip minus its goal",
                 label_geometry_order=list(REGIONS.items()),
                 scene_commit=subprocess.check_output(["git","-C",str(SIM.parent),"rev-parse","HEAD"],text=True).strip(),
@@ -232,7 +235,14 @@ if __name__ == "__main__":
     parser.add_argument("out",type=Path)
     parser.add_argument("--train",type=int,default=1600)
     parser.add_argument("--val",type=int,default=320)
+    parser.add_argument("--train-seed",type=int,default=31877)
+    parser.add_argument("--val-seed",type=int,default=94153)
+    parser.add_argument("--appearance",choices=APPEARANCES,action="append",
+                        help="Limit collection to the listed appearance presets")
     args = parser.parse_args()
     if min(args.train,args.val) < 1 or args.out.resolve().is_relative_to(SIM.parent):
         parser.error("Use positive split sizes and a new output directory outside the repository.")
-    collect(args.out, {"train":args.train,"val":args.val})
+    if min(args.train_seed,args.val_seed) < 0 or args.train_seed == args.val_seed:
+        parser.error("Use distinct nonnegative scene seeds.")
+    collect(args.out, {"train":args.train,"val":args.val},
+            {"train":args.train_seed,"val":args.val_seed}, args.appearance or APPEARANCES)
